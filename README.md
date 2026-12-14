@@ -196,3 +196,4 @@ JOD's class updates are shown on the page but still managed with `npm run class-
 - **Not built yet (needs decisions):** real accounts (today: one demo login from `.env`) and hosting for the pilot (§9.7, §9.8); database backups (`docker compose exec db pg_dump`) once it holds real data; no access control on the Library and Documents pages (anyone using the app can change them); English only (§9.12).
 - **Documents:** only PDFs (not Word) can be added to the library. Don't run `npm run ingest` while the Documents page is indexing a book.
 # jod-ai-assistant
+# jod-ai-assistant
