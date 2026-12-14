@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JOD Assistant Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <style>
+    :root { --bg:#faf7f2; --card:#fff; --ink:#1f1d1a; --muted:#6b655c; --accent:#b4441f; --line:#e6dfd4; --generic:#f3f1ee; --good:#2f7a4a; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+    main { max-width: 1240px; margin: 0 auto; padding: 32px 16px 80px; }
+    h1 { font-size: 1.7rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 28px; }
+    .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(190px,1fr)); gap:12px; margin-bottom: 16px; }
+    .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+    .stat b { display:block; font-size:1.35rem; }
+    .stat span { color:var(--muted); font-size:.85rem; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom: 16px; }
+    table { border-collapse: collapse; width: 100%; max-width: 480px; }
+    td, th { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }
+    nav { display:flex; flex-wrap:wrap; gap:6px; margin: 20px 0; }
+    nav a { text-decoration:none; color:var(--ink); background:#f1ebe2; padding:5px 10px; border-radius:6px; font-size:.85rem; }
+    .q { font-size:1.1rem; font-weight:600; margin: 36px 0 12px; scroll-margin-top: 16px; }
+    .q small { color: var(--accent); font-weight: 700; margin-right: 6px; }
+    .pair { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+    @media (max-width: 860px) { .pair { grid-template-columns: 1fr; } }
+    .col { border-radius:12px; padding:16px 18px; border:1px solid var(--line); overflow-wrap:anywhere; }
+    .col.generic { background: var(--generic); }
+    .col.jod { background: var(--card); border-color: var(--accent); }
+    .tag { display:inline-block; font-size:.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:3px 8px; border-radius:999px; margin-bottom:8px; }
+    .generic .tag { background:#e2ded8; color:#4a453e; }
+    .jod .tag { background:var(--accent); color:#fff; }
+    .col h1, .col h2, .col h3, .col h4 { font-size:1rem; margin:1em 0 .3em; }
+    .col table { font-size:.9rem; }
+    .meta { font-size:.8rem; color:var(--muted); margin-top:10px; border-top:1px dashed var(--line); padding-top:8px; }
+    .ok { color: var(--good); font-weight: 700; }
+    .bad { color: #a1271b; font-weight: 700; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🎭 JOD Drama Teaching Assistant: MVP demo</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <strong>Off-topic check (FR3)</strong>
+    <p id="offtopic" style="margin:.4em 0 0"></p>
+  </div>
+
+  <nav id="nav"></nav>
+  <div id="questions"></div>
+</main>
+
+<script>
+  const DATA = /*__DATA__*/null;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const md = (s) => DOMPurify.sanitize(marked.parse(s || ""));
+  const books = new Set(DATA.rows.flatMap((r) => r.jod.sources.map((s) => s.source)));
+  $("sub").textContent = `Generic AI vs JOD assistant on the 10 sample questions · model ${DATA.model} · generated ${new Date(DATA.generatedAt).toLocaleString()}`;
+  $("stats").innerHTML = [
+    [DATA.rows.length, "sample questions answered"],
+    [DATA.offTopic.offTopic ? "✓ Refused" : "✗ Not refused", "off-topic question"],
+    [books.size, "JOD library sources used"],
+  ].map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+
+  $("offtopic").innerHTML = `Q: “${esc(DATA.offTopic.question)}” → ` +
+    (DATA.offTopic.offTopic ? `<span class="ok">refused</span>: ` : `<span class="bad">not refused</span>: `) +
+    `<em>${esc(DATA.offTopic.answer)}</em>`;
+
+
+  $("nav").innerHTML = DATA.rows.map((r, i) => `<a href="#q${i + 1}">Q${i + 1}</a>`).join("");
+
+  $("questions").innerHTML = DATA.rows.map((r, i) => `
+    <div class="q" id="q${i + 1}"><small>Q${i + 1}</small>${esc(r.question)}</div>
+    <div class="pair">
+      <div class="col generic">
+        <span class="tag">Generic AI (no JOD knowledge)</span>
+        ${md(r.generic.answer)}
+      </div>
+      <div class="col jod">
+        <span class="tag">JOD assistant</span>
+        ${md(r.jod.answer)}
+        <div class="meta"><strong>Library excerpts used:</strong> ${r.jod.sources.map((s) => `${esc(s.ref)} ${esc(s.source)}${s.page ? ` p.${esc(s.page)}` : ""}`).join(" · ") || "none"}</div>
+      </div>
+    </div>`).join("");
+</script>
+</body>
+</html>

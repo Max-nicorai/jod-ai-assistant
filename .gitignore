@@ -1,0 +1,30 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+
+# JOD's books are copyrighted: keep them out of git (see README)
+server/sources/
+# OCR language data, downloaded automatically by tesseract.js
+server/eng.traineddata
+# Logs and the answer library contain teacher questions and feedback
+server/data/*.jsonl
+server/data/library*.json
+server/data/history*.json
+server/results/
+
+# React build output
+web/dist/
+
+# Cleaned class updates and the search library (contain teaching notes about real classes + book text)
+server/data/class-updates.json
+server/data/chunks.json
+server/data/documents.json
+# The vector database (embeddings of the book excerpts and saved questions; rebuilt with `npm run embed`)
+server/data/vectors/
+# The local embedding model, downloaded automatically on first use
+server/models/
+
+# Files teachers attach in the chatbot (may contain personal or copyrighted material)
+server/uploads/
+server/data/uploads.json

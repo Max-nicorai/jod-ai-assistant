@@ -1,0 +1,16 @@
+{
+  "_note": "Common teacher questions to pre-generate answers for (FR5). Each question is answered for each listed JOD level, `variants` times. JOD can edit this list. Levels: wonders, curious, seekers, performers, adults.",
+  "variants": 3,
+  "questions": [
+    { "question": "I have to teach voice modulation. What shall I start with?", "levels": ["curious", "seekers", "performers"] },
+    { "question": "I need a quick activity based drama session plan focusing on facial expression.", "levels": ["wonders", "curious", "seekers"] },
+    { "question": "I need a body expression session plan.", "levels": ["curious", "seekers", "adults"] },
+    { "question": "How do I teach teamwork through drama over a few sessions?", "levels": ["wonders", "curious", "seekers"] },
+    { "question": "Give me a warm-up game to start my drama class.", "levels": ["wonders", "curious", "seekers", "performers"] },
+    { "question": "How can I use puppetry to teach storytelling?", "levels": ["wonders", "curious"] },
+    { "question": "How do I prepare students for a group presentation or skit?", "levels": ["curious", "seekers"] },
+    { "question": "Give me a Process Drama lesson plan on protecting the environment.", "levels": ["wonders", "curious", "seekers"] },
+    { "question": "How do I run a Mantle of the Expert session?", "levels": ["curious", "seekers"] },
+    { "question": "How can I build confidence in shy students through drama?", "levels": ["wonders", "curious", "seekers"] }
+  ]
+}

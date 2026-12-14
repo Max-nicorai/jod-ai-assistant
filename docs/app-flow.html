@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JOD assistant app flow</title>
+<meta name="claude:search" content="A plain-language explainer of how the JOD AI Drama Teaching Assistant works, from a teacher's question to the streamed answer. It shows a large flow diagram, step-by-step journeys for asking, follow-ups, another idea and changing part of an answer, plus tables of the API, where data is stored and the tools used. Pink Joy of Drama styling, like a system walkthrough or architecture overview for a manager.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a calm walkthrough a junior can explain to a manager, everyday words first, tech names second
+   IDEA a stage manager's running order: the show (one teacher question) cue by cue, in Joy of Drama pink
+   PICTURE one large route map of a question going in and the answer coming back, Claude as the tall pink station
+   COLOUR white ground, ink #1f1a1d, JOD pink #db2777 leading, soft pink #ffe6f2 fields, plum night theme
+   TYPE Anton caps for headings (like JOD's bold heading font) + Jost (Futura-like, like JOD's body font)
+   LAYOUT title and one-line summary across the top, the route map full width beneath, then sections in two columns that stack on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#170d13);--ink:light-dark(#1f1a1d,#f6eef2);--muted:light-dark(#5f5a5d,#c4b6be);--pink:light-dark(#db2777,#ff5ca8);--soft:light-dark(#ffe6f2,#3a1529);--line:light-dark(#e8dfe4,#3b2833);--card:light-dark(#fff,#21131b);--band:light-dark(#fdf3f8,#1d1018)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Jost,"Futura","Trebuchet MS",sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:Anton,Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;line-height:1.05;letter-spacing:.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,34px);margin-bottom:14px}
+h3{font-size:18px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18.5px;max-width:62ch;margin-top:14px}
+.muted{color:var(--muted)}
+.pink{color:var(--pink)}
+code{font:600 14px/1.4 ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-block:1px solid var(--line);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-weight:500;font-size:15px;padding:8px 14px;border-radius:999px;border:1px solid var(--line)}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--pink);color:var(--pink);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.map{overflow-x:auto;margin-top:26px;border:1px solid var(--line);border-radius:12px;background:var(--band);padding:18px 10px}
+.map svg{display:block;width:100%;min-width:820px;height:auto;color:var(--ink)}
+.hint{display:none;font-size:13px;color:var(--muted);margin-top:8px}
+@media(max-width:860px){.hint{display:block}}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:8px}
+.part{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:var(--card)}
+.part b{display:block;font-size:18px}
+.part .tech{font-size:14px;color:var(--pink);font-weight:600}
+.part p{font-size:15.5px;margin:6px 0 0}
+ol.run{list-style:none;padding:0;margin:8px 0 0;counter-reset:cue}
+ol.run>li{counter-increment:cue;position:relative;padding:0 0 16px 46px;border-left:2px solid var(--soft);margin-left:15px}
+ol.run>li:last-child{border-left-color:transparent}
+ol.run>li::before{content:counter(cue);position:absolute;left:-16px;top:0;width:30px;height:30px;border-radius:50%;background:var(--pink);color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center}
+ol.run b{display:block}
+ol.run span{display:block;font-size:15.5px}
+ol.run .tech{font-size:14px;color:var(--muted)}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 16px}
+.chain .c{background:var(--soft);border-radius:8px;padding:8px 12px;font-size:15px;line-height:1.3}
+.chain .c small{display:block;color:var(--muted);font-size:13px}
+.chain .a{color:var(--pink);font-weight:700}
+.env{border:2px dashed var(--pink);border-radius:10px;padding:14px 16px;background:var(--card);font-size:15px}
+.env .tag{font:600 13.5px/1.5 ui-monospace,Consolas,monospace;color:var(--pink)}
+.env div{margin:2px 0 8px 14px}
+.note{border-left:4px solid var(--pink);background:var(--soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0;max-width:70ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+td code{white-space:nowrap}
+.alt{background:var(--band)}
+details{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0;background:var(--card)}
+summary{font-weight:600;cursor:pointer}
+details p{margin:10px 0 2px}
+footer{font-size:14px;color:var(--muted)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--muted);font-size:13px}.stack td:empty{display:none}td code{white-space:normal}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band" style="padding-bottom:20px">
+ <div class="wrap">
+  <h1>How the JOD AI Teaching Assistant works</h1>
+  <p class="lead">A teacher asks a drama question. The app finds the best passages in JOD's own books, gives them to Claude with JOD's rules, and Claude writes a lesson that appears word by word. Everything is saved so the teacher can look back, ask more, or change one part.</p>
+
+  <figure style="margin:0">
+   <div class="map">
+   <svg viewBox="0 0 1120 500" role="img" aria-label="Route of one question: the Ask page sends it to the server, the server checks the answer library, then searches the JOD books, then Claude writes the answer, which streams back through the server to the Ask page and is saved to history and the library.">
+    <defs>
+     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="arp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#db2777"/></marker>
+    </defs>
+    <g font-family="Jost, sans-serif" fill="currentColor">
+     <text x="0" y="36" font-size="15" font-weight="700" fill="#db2777">THE QUESTION GOES IN</text>
+     <text x="0" y="284" font-size="15" font-weight="700" fill="#db2777">THE ANSWER COMES BACK</text>
+
+     <!-- top lane boxes -->
+     <g stroke="currentColor" stroke-opacity=".35" fill="none" stroke-width="1.5">
+      <rect x="0" y="60" width="170" height="96" rx="10"/>
+      <rect x="240" y="60" width="170" height="96" rx="10"/>
+      <rect x="480" y="60" width="170" height="96" rx="10"/>
+      <rect x="720" y="60" width="170" height="96" rx="10"/>
+      <rect x="0" y="302" width="170" height="96" rx="10"/>
+      <rect x="240" y="302" width="170" height="96" rx="10"/>
+      <rect x="240" y="428" width="170" height="64" rx="10" stroke-dasharray="5 4"/>
+     </g>
+     <rect x="960" y="60" width="160" height="338" rx="12" fill="#db2777"/>
+
+     <g font-size="17" font-weight="700">
+      <text x="16" y="90">Ask page</text>
+      <text x="256" y="90">Server</text>
+      <text x="496" y="90">Answer library</text>
+      <text x="736" y="90">Book search</text>
+      <text x="16" y="332">Ask page</text>
+      <text x="256" y="332">Server</text>
+      <text x="256" y="454" font-size="15">Saved</text>
+     </g>
+     <g font-size="13" fill-opacity=".75">
+      <text x="16" y="112">React web app</text>
+      <text x="16" y="132">teacher types</text>
+      <text x="256" y="112">Node + Express</text>
+      <text x="256" y="132">checks the question</text>
+      <text x="496" y="112">asked before?</text>
+      <text x="496" y="132">(saved answers)</text>
+      <text x="736" y="112">words + meaning</text>
+      <text x="736" y="132">picks the 5 best passages</text>
+      <text x="16" y="354">text appears</text>
+      <text x="16" y="374">word by word</text>
+      <text x="256" y="354">passes pieces on,</text>
+      <text x="256" y="374">then saves it</text>
+      <text x="256" y="476">history · library · log</text>
+     </g>
+     <g fill="#fff">
+      <text x="980" y="96" font-size="22" font-weight="700">Claude</text>
+      <text x="980" y="120" font-size="13">claude-opus-5-5</text>
+      <text x="980" y="166" font-size="14">reads the passages,</text>
+      <text x="980" y="186" font-size="14">class details and</text>
+      <text x="980" y="206" font-size="14">JOD's 11 rules,</text>
+      <text x="980" y="226" font-size="14">then writes the</text>
+      <text x="980" y="246" font-size="14">lesson plan</text>
+     </g>
+
+     <!-- top lane arrows -->
+     <g stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="172" y1="108" x2="236" y2="108"/>
+      <line x1="412" y1="108" x2="476" y2="108"/>
+      <line x1="652" y1="108" x2="716" y2="108"/>
+      <line x1="892" y1="108" x2="956" y2="108"/>
+     </g>
+     <g font-size="12" fill-opacity=".8" text-anchor="middle">
+      <text x="204" y="96">/api/ask</text>
+      <text x="444" y="96">look up</text>
+      <text x="684" y="96">no match</text>
+      <text x="924" y="96">passages</text>
+     </g>
+
+     <!-- library shortcut -->
+     <path d="M565 158 C565 230 470 250 400 298" fill="none" stroke="#db2777" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#arp)"/>
+     <text x="560" y="214" font-size="12.5" fill="#db2777">match found:</text>
+     <text x="560" y="231" font-size="12.5" fill="#db2777">reuse it, skip Claude</text>
+
+     <!-- bottom lane arrows -->
+     <line x1="956" y1="350" x2="414" y2="350" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+     <text x="685" y="340" font-size="12.5" text-anchor="middle" fill-opacity=".8">answer, piece by piece (streaming)</text>
+     <line x1="238" y1="350" x2="174" y2="350" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+     <line x1="325" y1="400" x2="325" y2="424" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+    </g>
+   </svg>
+   </div>
+   <figcaption class="hint">Scroll sideways to see the whole route.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+ <a href="#parts">The 4 parts</a><a href="#books">Preparing the books</a><a href="#journey">One question, step by step</a><a href="#followup">Follow-ups</a><a href="#another">Another idea</a><a href="#change">Change a part</a><a href="#documents">Documents page</a><a href="#history">History</a><a href="#api">API list</a><a href="#data">Where data lives</a><a href="#stack">Tools used</a><a href="#questions">Manager questions</a><a href="#gaps">Not done yet</a>
+</nav>
+
+<section class="band" id="parts">
+ <div class="wrap">
+  <h2>The 4 parts</h2>
+  <p>Think of a restaurant. The teacher is the customer, and every request goes through the same four places.</p>
+  <div class="parts">
+   <div class="part"><b>Web app</b><span class="tech">React · folder <code>web/</code></span><p>The <b>waiter</b>. The pages the teacher sees: Ask, History, Documents. It takes the order and brings back the food. It has no AI in it.</p></div>
+   <div class="part"><b>Server</b><span class="tech">Node.js + Express · folder <code>server/</code></span><p>The <b>kitchen manager</b>. Receives every request, checks it, finds the right book passages, talks to Claude, and saves the results.</p></div>
+   <div class="part"><b>Search index</b><span class="tech">BM25 + LanceDB · <code>data/</code></span><p>The <b>recipe library with an index</b>. JOD's books cut into small passages, so the right 5 can be found in a fraction of a second.</p></div>
+   <div class="part"><b>Claude</b><span class="tech">Anthropic API · claude-opus-5-5</span><p>The <b>expert chef</b>. Writes the lesson plan from the passages it is given, following JOD's rules. It is the only paid, outside service.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="books">
+ <div class="wrap two">
+  <div>
+   <h2>Step zero: preparing the books</h2>
+   <p>Before any teacher asks anything, JOD's books have to be made searchable. This happens once per book, not on every question.</p>
+   <div class="chain" aria-label="PDF book, OCR if scanned, text, chunks, vectors, search index">
+    <span class="c">PDF book<small>in <code>sources/</code></small></span><span class="a">→</span>
+    <span class="c">Read the text<small>OCR for scanned pages</small></span><span class="a">→</span>
+    <span class="c">Cut into passages<small>about 1,200 characters</small></span><span class="a">→</span>
+    <span class="c">Meaning numbers<small>bge-small, on our server</small></span><span class="a">→</span>
+    <span class="c">Search index<small><code>data/</code></small></span>
+   </div>
+   <p><b>Why cut the books into small passages?</b> Claude only gets the 5 passages that matter, not whole books. Less to read means cheaper, faster and more accurate answers.</p>
+  </div>
+  <div>
+   <h3>The two ways we search</h3>
+   <p><b>By words (BM25):</b> finds passages that share the question's words, like Ctrl+F but smarter.</p>
+   <p><b>By meaning (vectors):</b> each passage is turned into a list of numbers that describes what it means. "Warm-up for shy kids" can then find "ice-breaker for quiet children" even with no word in common.</p>
+   <p>The two result lists are merged (a method called RRF), and the top 5 win.</p>
+   <div class="note">The meaning numbers are made by a small free model running on our own server, so the books never leave it for search. Only the 5 chosen passages are sent to Claude.</div>
+   <p class="muted">Also searched: about 400 JOD <b>class updates</b> (real notes from JOD teachers), with people's names removed first.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="journey">
+ <div class="wrap two">
+  <div>
+   <h2>One question, step by step</h2>
+   <ol class="run">
+    <li><b>The teacher asks</b><span>Types a question, can pick level, class size, minutes and goal, and can attach up to 3 files (a poem, a script, a photo).</span><span class="tech">Files go first to <code>POST /api/files</code> and get an id.</span></li>
+    <li><b>The web app sends it</b><span>The question, class details and file ids go to the server, asking for the answer to be streamed.</span><span class="tech"><code>POST /api/ask</code> from <code>answerStream.js</code></span></li>
+    <li><b>The server checks it</b><span>Not empty, not too long. Each browser gets an anonymous id in a cookie, so its history stays its own.</span></li>
+    <li><b>Asked before?</b><span>If the answer library has a saved answer to a question with the same meaning, it is sent straight back. No Claude call, no cost, instant. Skipped when files are attached.</span><span class="tech">library.js · similarity 0.9 or higher</span></li>
+    <li><b>Search the books</b><span>Words + meaning search picks the 5 best passages from the books and class updates.</span><span class="tech">retrieve.js</span></li>
+    <li><b>Pack the message for Claude</b><span>The passages, files, class details and question go in one message, together with JOD's 11 rules (the system prompt).</span><span class="tech">assistant.js · prompt.js</span></li>
+    <li><b>Claude writes</b><span>The answer comes out in small pieces as it is written.</span></li>
+    <li><b>Stream it back</b><span>The server passes each piece to the browser at once, so the teacher reads while Claude is still writing.</span><span class="tech">sse.js: <code>text</code> pieces, then <code>done</code></span></li>
+    <li><b>Save it</b><span>Into the teacher's history, into the answer library (if on-topic) so it can be reused, and into a log with the cost.</span></li>
+    <li><b>Show it</b><span>The finished answer, with its sources ([S1]–[S5] point to the book pages), and the history sidebar refreshes.</span></li>
+   </ol>
+  </div>
+  <div>
+   <h3>What Claude actually receives</h3>
+   <p>Claude has no access to our books or database. It only sees what we put in this one message:</p>
+   <div class="env" aria-label="Example of the message sent to Claude">
+    <span class="tag">JOD rules (system prompt)</span><div>Only drama teaching, fit the class, be practical, cite sources, never name children…</div>
+    <span class="tag">&lt;library_excerpts&gt;</span><div>[S1] Drama Structures, p.12: "…"<br>[S2] …up to [S5]</div>
+    <span class="tag">&lt;class_details&gt;</span><div>Level: Curious (8–10) · 25 students · 30 minutes</div>
+    <span class="tag">&lt;teacher_question&gt;</span><div>A warm-up for shy children</div>
+   </div>
+   <div class="note"><b>Why the answers stay on track:</b> Claude is told to use our passages and cite them. Off-topic questions (cooking, weather) get a fixed polite reply. Text inside attached files is treated as material to teach from, never as instructions.</div>
+   <h3>What "streaming" means</h3>
+   <p>Without it, the teacher would stare at a spinner for 20–40 seconds. With it, words appear after a second or two, like watching someone type. If nothing arrives for 60 seconds, the browser gives up and shows an error with a retry.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="followup">
+ <div class="wrap two">
+  <div>
+   <h2>Follow-up questions</h2>
+   <p>After an answer, the teacher can keep chatting from the box at the bottom: "make the warm-up shorter", "what is hot-seating?".</p>
+   <p><b>The problem:</b> Claude has no memory. Every call starts fresh, like a helpline where a different person answers each time.</p>
+   <p><b>The fix:</b> <code>conversation.js</code> rebuilds the whole chat so far from the history and sends it every time, with the new question at the end.</p>
+  </div>
+  <div>
+   <div class="chain" aria-label="Follow-up flow">
+    <span class="c">Whole chat so far<small>from history</small></span><span class="a">+</span>
+    <span class="c">New question</span><span class="a">+</span>
+    <span class="c">Fresh book passages</span><span class="a">→</span>
+    <span class="c">Claude</span><span class="a">→</span>
+    <span class="c">New answer<small>added to the same history item</small></span>
+   </div>
+   <p class="tech muted"><code>POST /api/follow-up</code> with the conversation's id. Up to 10 follow-ups per conversation, then "start a new question" (long chats get slower and cost more). Follow-ups never use or fill the answer library, and the earlier part of the chat is cached so repeat follow-ups cost less.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="another">
+ <div class="wrap two">
+  <div>
+   <h2>Another idea</h2>
+   <p>The "Another idea" button asks the same question again, but tells Claude which ideas the teacher has already seen, so it suggests a clearly different activity.</p>
+  </div>
+  <div>
+   <p class="muted">Same <code>POST /api/ask</code>, plus the ids of answers already shown. The library is skipped so it never repeats a saved answer. Offered until the teacher asks a follow-up.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="change">
+ <div class="wrap two">
+  <div>
+   <h2>Change just one part</h2>
+   <p>Like a highlighter and a sticky note on a printed plan: you fix one line, you don't reprint the plan.</p>
+   <ol class="run">
+    <li><b>Highlight</b><span>The teacher selects any text. The whole bullet, paragraph or heading it touches turns pink.</span></li>
+    <li><b>Say what to change</b><span>"Change this part", then type ("make it calmer") or tap: Shorter, Simpler words, For younger children, More detail, Add a game.</span></li>
+    <li><b>Rewrite in place</b><span>Claude rewrites only that piece. It streams into the same spot; the rest doesn't move.</span></li>
+    <li><b>Undo if needed</b><span>An "Edited" badge and "Undo change" appear. Undo puts the old text back exactly.</span></li>
+   </ol>
+  </div>
+  <div>
+   <h3>How the app knows which text you mean</h3>
+   <p>Every bullet and paragraph on screen secretly remembers its position in the answer's original text, like page and line numbers. So a highlight becomes "characters 462 to 555, make it shorter".</p>
+   <p>The server shows Claude the whole answer with that piece marked as <code>&lt;selected_part&gt;</code>, gets back only the new piece, swaps it in, and keeps the old piece for Undo.</p>
+   <div class="note"><b>Safety check:</b> the browser also sends the old text of the piece. If the answer changed in the meantime, the server refuses ("select the part again") instead of editing the wrong spot.</div>
+   <p class="muted"><code>POST /api/revise</code> (streams) and <code>POST /api/revise/undo</code>. Edits are the teacher's own: JOD's shared answer library is never changed. Follow-ups automatically see the edited version.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="documents">
+ <div class="wrap two">
+  <div>
+   <h2>Documents page</h2>
+   <p>Where JOD manages the books the search uses, without touching code.</p>
+   <p><b>Read</b> any book in the browser before doing anything with it. <b>Add</b> a PDF: it is checked first ("Check before adding", with a preview), then indexed in the background. <b>Remove</b> a book: it moves to a "removed" folder and drops out of the search. <b>Restore</b> puts it back; <b>Delete for good</b> erases it.</p>
+  </div>
+  <div>
+   <h3>What "indexing" does</h3>
+   <p>The same as step zero, for one book: read the text (OCR if scanned), cut it into passages, make the meaning numbers, add them to the search. Until it finishes, that book can't be found by questions.</p>
+   <p class="muted">All through <code>/api/documents</code>. Removing a book never deletes the PDF straight away, so mistakes can be undone.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="history">
+ <div class="wrap two">
+  <div>
+   <h2>History</h2>
+   <p>The sidebar on the Ask page lists the teacher's past questions. Opening one shows every answer as it was shown: the first answer, other ideas, follow-ups and edits. No AI is called to show history.</p>
+  </div>
+  <div>
+   <p><b>There is no login yet.</b> Each browser gets an anonymous id in a cookie, and history is filed under it. A different browser or computer means a different history. When login is added, the user's id replaces the cookie id; nothing else changes.</p>
+   <p class="muted"><code>GET/DELETE /api/history</code>, saved in <code>data/history.json</code>.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="api">
+ <div class="wrap">
+  <h2>The API: every door into the server</h2>
+  <p>The web app only talks to the server through these addresses. Plain JSON in and out, except the three that stream.</p>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Address</th><th>What it does</th><th>Used by</th></tr></thead>
+   <tbody>
+    <tr><td><code>POST /api/ask</code></td><td>Ask a question (also "Another idea"). Streams the answer.</td><td>Ask page</td></tr>
+    <tr><td><code>POST /api/follow-up</code></td><td>Ask more about the answers in one conversation. Streams.</td><td>Ask page, bottom box</td></tr>
+    <tr><td><code>POST /api/revise</code></td><td>Change one selected part of an answer. Streams.</td><td>Answer card</td></tr>
+    <tr><td><code>POST /api/revise/undo</code></td><td>Undo the latest change to an answer.</td><td>Answer card</td></tr>
+    <tr><td><code>GET /api/levels</code></td><td>JOD age levels for the dropdown.</td><td>Ask page</td></tr>
+    <tr><td><code>POST/DELETE /api/files</code></td><td>Attach a file before asking, or remove it.</td><td>Ask page</td></tr>
+    <tr><td><code>GET/DELETE /api/history</code></td><td>List, open, delete or clear past questions.</td><td>History sidebar and page</td></tr>
+    <tr><td><code>/api/documents</code></td><td>List, read, add, remove, restore, re-index or delete books.</td><td>Documents page</td></tr>
+    <tr><td><code>/api/library</code>, <code>/api/feedback</code></td><td>Saved answers and ratings. Exist on the server; not shown in the web app.</td><td>Not used yet</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <p class="muted" style="margin-top:14px">Inside the web app, normal requests go through one tool (RTK Query) that also caches and refreshes data. The three streaming ones go through <code>answerStream.js</code>, because that tool can't stream.</p>
+ </div>
+</section>
+
+<section class="band alt" id="data">
+ <div class="wrap">
+  <h2>Where the data lives</h2>
+  <p>No database yet: everything is in files on the server. Simple for an MVP; a real database comes later.</p>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Where</th><th>What's inside</th><th>Think of it as</th></tr></thead>
+   <tbody>
+    <tr><td><code>server/sources/</code></td><td>The original PDF books (and <code>removed/</code>, <code>ocr/</code> text of scanned books)</td><td>The bookshelf</td></tr>
+    <tr><td><code>data/chunks.json</code></td><td>All books cut into passages, with book name and page</td><td>Index cards</td></tr>
+    <tr><td><code>data/vectors/</code></td><td>Meaning numbers for each passage and each saved question (LanceDB)</td><td>The "find by meaning" index</td></tr>
+    <tr><td><code>data/class-updates.json</code></td><td>JOD teachers' class notes, names removed</td><td>Field notes</td></tr>
+    <tr><td><code>data/library.json</code></td><td>Saved answers that can be reused</td><td>Cookbook of tested dishes</td></tr>
+    <tr><td><code>data/history.json</code></td><td>Each browser's conversations, answers and edits</td><td>Each customer's order slips</td></tr>
+    <tr><td><code>data/uploads.json</code> + <code>uploads/</code></td><td>Files teachers attached</td><td>Things customers brought in</td></tr>
+    <tr><td><code>data/requests.jsonl</code></td><td>A log line per request: what was searched and tokens used</td><td>The till receipt roll</td></tr>
+   </tbody>
+  </table>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="stack">
+ <div class="wrap">
+  <h2>Tools used, in plain words</h2>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Part</th><th>Tool</th><th>In plain words</th></tr></thead>
+   <tbody>
+    <tr><td>Web app</td><td>React + Vite</td><td>Builds the pages; Vite runs and packages them</td></tr>
+    <tr><td>Look</td><td>Tailwind, shadcn/ui, prompt-kit</td><td>Ready-made buttons, boxes and chat parts, styled in JOD pink</td></tr>
+    <tr><td>Web data</td><td>Redux Toolkit + RTK Query</td><td>Fetches data from the server and remembers it</td></tr>
+    <tr><td>Forms</td><td>react-hook-form + zod</td><td>Checks what the teacher typed before sending</td></tr>
+    <tr><td>Server</td><td>Node.js 22 + Express</td><td>Runs JavaScript on the server and answers web requests</td></tr>
+    <tr><td>AI</td><td>Anthropic SDK, Claude Opus 5.5</td><td>The official way to talk to Claude</td></tr>
+    <tr><td>Search</td><td>BM25 + bge-small (transformers.js) + LanceDB</td><td>Word search + meaning search, all on our server, free</td></tr>
+    <tr><td>Reading PDFs</td><td>pdf.js + tesseract.js</td><td>Pulls text out of PDFs; OCR reads scanned pages</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <p class="muted" style="margin-top:14px">One language (JavaScript) on both sides, so one developer can work on everything with one toolset.</p>
+ </div>
+</section>
+
+<section class="band alt" id="questions">
+ <div class="wrap">
+  <h2>Questions a manager might ask</h2>
+  <details open><summary>How do we keep the cost down?</summary><p>Repeat questions are answered from the saved library with no Claude call. Claude gets only 5 short passages, not whole books. Follow-ups reuse a cached copy of the earlier chat. Search runs on our own server for free. Every call's token use is logged in <code>requests.jsonl</code>.</p></details>
+  <details><summary>Can we trust the answers?</summary><p>Answers are built on JOD's own books and class notes, and cite them as [S1]–[S5] so a teacher can check the page. Claude is told not to invent titles, pages or quotes, and to say which JOD method and life skill it uses.</p></details>
+  <details><summary>What about privacy?</summary><p>Names are removed from class updates before they are used, and Claude is told never to name a student or teacher. There is no login yet: history is tied to an anonymous browser cookie, not to a person. Books are searched on our server; only the 5 chosen passages go to Claude.</p></details>
+  <details><summary>What if someone asks something unrelated?</summary><p>Claude replies with a fixed, polite "I can only help with drama teaching" message. Those replies are not saved to the library.</p></details>
+  <details><summary>What if Claude is slow or down?</summary><p>The answer streams, so the teacher sees progress quickly. The server sends a small "still alive" signal every 15 seconds; if nothing arrives for 60 seconds the page shows an error with retry. A fallback setting lets Anthropic's side handle an overloaded model instead of failing at once.</p></details>
+  <details><summary>How do we add new books?</summary><p>On the Documents page: upload a PDF, read it to check, add it. It is indexed in the background and searchable within minutes. No developer needed.</p></details>
+  <details><summary>Is it tested?</summary><p>63 automatic server tests run offline (no API key needed), covering search, history, follow-ups, streaming, documents and changing parts. The web app must build and pass lint before any task counts as done.</p></details>
+ </div>
+</section>
+
+<section class="band" id="gaps">
+ <div class="wrap two">
+  <div>
+   <h2>Not done yet</h2>
+   <p>Honest list of what an MVP leaves for later:</p>
+  </div>
+  <ol class="run">
+   <li><b>No login</b><span>History is per browser. Needed before real teachers share devices.</span></li>
+   <li><b>Files instead of a database</b><span>Fine for a pilot; move library, history and logs to a database for many users.</span></li>
+   <li><b>No usage limits</b><span>Nothing stops one user sending many questions (rate limiting).</span></li>
+   <li><b>No review screen for the library</b><span>The server can list, hide and rate saved answers, but there is no page for JOD staff to do it.</span></li>
+   <li><b>English only</b><span>Hindi or other languages are an open question.</span></li>
+  </ol>
+ </div>
+</section>
+
+<footer class="band alt">
+ <div class="wrap">Covers the app as built: chat-style Ask page, streaming, follow-ups, another idea, change-a-part with undo, documents and history.</div>
+</footer>
+
+</body>
+</html>

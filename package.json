@@ -1,0 +1,34 @@
+{
+  "name": "jod-ai-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JOD AI Drama Teaching Assistant - MVP (server/ = backend, web/ = React frontend)",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w web",
+    "start": "npm run start -w server",
+    "test": "npm run test -w server",
+    "lint": "npm run lint -w web",
+    "ocr": "npm run ocr -w server",
+    "ingest": "npm run ingest -w server",
+    "seed": "npm run seed -w server",
+    "golden": "npm run golden -w server",
+    "embed": "npm run embed -w server",
+    "retrieval": "npm run retrieval -w server",
+    "search": "npm run search -w server --",
+    "class-updates": "npm run class-updates -w server",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f db",
+    "db:psql": "docker compose exec db sh -c \"psql -U $POSTGRES_USER -d $POSTGRES_DB\"",
+    "migrate": "npm run migrate -w server",
+    "import-json": "npm run import-json -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

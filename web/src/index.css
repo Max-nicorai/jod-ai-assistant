@@ -1,0 +1,211 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Joy of Drama brand fonts: the same files and names as the JOD web app (jod-web/src/index.css). */
+/* The question mark: both JOD fonts draw "?" with an unusual hooked shape that reads as a strange
+   symbol (feedback from JOD). So the fonts below cover every character except "?" (unicode-range),
+   and the browser draws only the "?" with the next font in the list (Arial, bold in headings). */
+@font-face {
+    font-family: "FuturaBT";
+    src: url("/fonts/FuturaBT-Book.ttf") format("truetype");
+    unicode-range: U+0000-003E, U+0040-10FFFF; /* everything but "?": see the note above */
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "FuturaBT";
+    src: url("/fonts/FuturaBT-Medium.ttf") format("truetype");
+    unicode-range: U+0000-003E, U+0040-10FFFF; /* everything but "?": see the note above */
+    font-weight: 500 900;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "TheBoldFont";
+    src: url("/fonts/TheBoldFont-Bold.ttf") format("truetype");
+    unicode-range: U+0000-003E, U+0040-10FFFF; /* everything but "?": see the note above */
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+/* "compact:" = a small screen: a phone upright (narrow) or sideways (short). The chat box shrinks to one row
+   there so the answer keeps the screen. Same query as COMPACT_SCREEN in FollowUpForm (for the placeholder). */
+@custom-variant compact {
+  @media (max-width: 639px), (max-height: 500px) {
+    @slot;
+  }
+}
+
+@theme inline {
+    --font-heading: "TheBoldFont", "FuturaBT", Arial, sans-serif;
+    --font-sans: "FuturaBT", Arial, sans-serif;
+    /* JOD brand colours as Tailwind utilities: bg-brand, text-brand, bg-brand-soft, … */
+    --color-brand: var(--jod-pink);
+    --color-brand-strong: var(--jod-pink-strong);
+    --color-brand-soft: var(--jod-pink-soft);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * Joy of Drama theme: values taken from the JOD web app (jod-web) so the assistant looks like part of it.
+ *   pink #db2777 (buttons, PrimaryButton.css) · #e91e63 + #ffe6f2 (active sidebar link, Sidebar.css)
+ *   page #fafafa (DashboardLayout.css) · borders #e5e7eb · muted text #6b7280 · headings #111827 · body #333
+ *   corners 6px (buttons) · light mode only (jod-web has no dark mode)
+ */
+:root {
+    --jod-pink: #db2777;
+    --jod-pink-strong: #e91e63;
+    --jod-pink-soft: #ffe6f2;
+
+    --background: #fafafa;
+    --foreground: #333333;
+    --card: #ffffff;
+    --card-foreground: #1f2937;
+    --popover: #ffffff;
+    --popover-foreground: #1f2937;
+    --primary: var(--jod-pink);
+    --primary-foreground: #ffffff;
+    --secondary: #f3f4f6;
+    --secondary-foreground: #1f2937;
+    --muted: #f3f4f6;
+    --muted-foreground: #6b7280;
+    --accent: var(--jod-pink-soft);
+    --accent-foreground: var(--jod-pink-strong);
+    --destructive: #dc2626;
+    --border: #e5e7eb;
+    --input: #d1d5db;
+    --ring: var(--jod-pink);
+    --chart-1: #db2777;
+    --chart-2: #2563eb;
+    --chart-3: #065f46;
+    --chart-4: #6b7280;
+    --chart-5: #1f2937;
+    --radius: 0.375rem;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #2c3e50;
+    --sidebar-primary: var(--jod-pink-strong);
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: var(--jod-pink-soft);
+    --sidebar-accent-foreground: var(--jod-pink-strong);
+    --sidebar-border: #e5e7eb;
+    --sidebar-ring: var(--jod-pink);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+  /* Same heading rule as jod-web: big headings in TheBoldFont, dark ink. */
+  h1, h2 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    color: #111827;
+  }
+}
+/* Keyframes used by the prompt-kit Loader (components/ui/loader.jsx). Tailwind v4 needs them here. */
+@keyframes shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: -200% 50%; }
+}
+@keyframes typing {
+  0%, 100% { transform: translateY(0); opacity: 0.5; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}
+@keyframes loading-dots {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+/* Readable, minimal styling for the AI's markdown answers (see shared/components/Markdown.jsx). */
+@layer components {
+  .prose-answer {
+    @apply text-[0.95rem] leading-7 text-foreground;
+  }
+  .prose-answer > :first-child { @apply mt-0; }
+  .prose-answer :where(p, ul, ol, table, blockquote, pre) { @apply my-3; }
+  .prose-answer :where(h1, h2, h3, h4) { @apply mt-6 mb-2 font-semibold tracking-tight text-[#1f2937]; }
+  .prose-answer :where(h1, h2) { @apply font-bold tracking-normal text-[#111827]; } /* TheBoldFont, as in jod-web */
+  .prose-answer :where(li)::marker { color: var(--jod-pink); }
+  .prose-answer :where(strong) { color: #1f2937; }
+  .prose-answer h1 { @apply text-xl; }
+  .prose-answer h2 { @apply text-lg; }
+  .prose-answer :where(h3, h4) { @apply text-base; }
+  .prose-answer :where(ul) { @apply list-disc pl-5; }
+  .prose-answer :where(ol) { @apply list-decimal pl-5; }
+  .prose-answer :where(li) { @apply my-1 pl-1; }
+  .prose-answer :where(li > ul, li > ol) { @apply my-1; }
+  .prose-answer :where(strong) { @apply font-semibold; }
+  .prose-answer :where(hr) { @apply my-6 border-border; }
+  .prose-answer :where(blockquote) { @apply border-l-2 pl-4 text-muted-foreground italic; }
+  .prose-answer :where(code) { @apply rounded bg-muted px-1 py-0.5 text-[0.85em]; }
+  .prose-answer :where(table) { @apply block w-full overflow-x-auto text-sm; }
+  .prose-answer :where(th, td) { @apply border-b px-3 py-2 text-left align-top; }
+  .prose-answer :where(th) { @apply font-medium; }
+}
+
+/* "Select a part → change it": the part that will change, and the part that just changed. */
+@layer components {
+  .prose-answer [data-selected] {
+    @apply rounded-sm bg-brand-soft;
+    box-shadow: 0 0 0 4px var(--jod-pink-soft);
+  }
+  .prose-answer [data-changed] {
+    @apply rounded-sm;
+    animation: part-changed 2.5s ease-out;
+  }
+}
+@keyframes part-changed {
+  0%, 40% { background: var(--jod-pink-soft); box-shadow: 0 0 0 4px var(--jod-pink-soft); }
+  100% { background: transparent; box-shadow: 0 0 0 4px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prose-answer [data-changed] { animation: none; }
+}

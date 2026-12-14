@@ -1,0 +1,24 @@
+# PostgreSQL for the JOD AI Assistant (development).
+# Start: npm run db:up   Stop: npm run db:down   (the data stays in the "jod-db-data" volume)
+# Never run "docker compose down -v": -v deletes the volume, so every saved row is lost.
+services:
+  db:
+    image: pgvector/pgvector:pg17 # PostgreSQL 17 with vector search (to replace LanceDB later)
+    container_name: jod-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-jod}
+      POSTGRES_USER: ${POSTGRES_USER:-jod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432" # only this computer can connect, not the network
+    volumes:
+      - jod-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  jod-db-data:
