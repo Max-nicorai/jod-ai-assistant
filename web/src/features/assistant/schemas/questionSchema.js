@@ -1,23 +1,25 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { ANY } from "../constants";
 
 // Optional whole number in a range, kept as a string (that's what inputs give us).
 const optionalWholeNumber = (min, max, label) =>
-  z
-    .string()
-    .trim()
-    .refine(
+  z.string().check(
+    z.trim(),
+    z.refine(
       (value) => value === "" || (/^\d+$/.test(value) && Number(value) >= min && Number(value) <= max),
       `${label}: enter a number from ${min} to ${max}`
-    );
+    )
+  );
 
 // Validation rules for the question form (used by react-hook-form through zodResolver).
 export const questionSchema = z.object({
   question: z
     .string()
-    .trim()
-    .min(5, "Please describe what you need (at least 5 characters).")
-    .max(2000, "Please keep the question under 2,000 characters."),
+    .check(
+      z.trim(),
+      z.minLength(5, "Please describe what you need (at least 5 characters)."),
+      z.maxLength(2000, "Please keep the question under 2,000 characters.")
+    ),
   age: z.string(),
   classSize: optionalWholeNumber(1, 200, "Class size"),
   minutes: optionalWholeNumber(5, 300, "Minutes"),

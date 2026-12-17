@@ -160,7 +160,8 @@ Every other file talks to the database **only** through this file. It offers 4 f
 
 - `npm run import-json` copied 59 conversations, 70 saved answers, 9 file records and 175 cost-log rows. I checked the copies matched the files.
 - The old JSON files are kept as a **backup only**. The app no longer reads or writes them.
-- **Still files, on purpose for now:** the uploaded files themselves, the book excerpts (`chunks.json`), `documents.json` and the search index (`vectors/`).
+- **Then the book library moved in too** (migration `003_books_and_vectors.sql`): `documents.json` → table `documents` (8 books), `chunks.json` → table `chunks` (1,225 excerpts), and the search index (`vectors/`, LanceDB) → a `vector` column on each excerpt and saved question (the **pgvector** extension). Search quality was checked afterwards with `npm run retrieval`: the same or better.
+- **Still files, on purpose:** only the files themselves: JOD's PDFs (`sources/`) and teachers' attachments (`uploads/`). The database keeps their details.
 
 ---
 

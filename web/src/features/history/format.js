@@ -6,18 +6,6 @@ export const displayName = (item) => item.title || item.question;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
-/** "Curious (7–10 yrs) · 25 students · 30 min · Skill-building", or "" when no details were given. */
-export function detailsLine(details = {}, levelLabel) {
-  return [
-    details.age && levelLabel(details.age),
-    details.classSize && `${details.classSize} students`,
-    details.minutes && `${details.minutes} min`,
-    details.goal,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 /** The heading a history item is listed under: "Today", "Yesterday", "Previous 7 days", or "November 2026". */
 export function dayGroup(iso, now = new Date()) {
   const days = Math.round((startOfDay(now) - startOfDay(new Date(iso))) / DAY_MS);

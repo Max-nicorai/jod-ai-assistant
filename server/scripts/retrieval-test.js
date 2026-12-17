@@ -15,9 +15,10 @@
 // Re-run after every search change (or VECTOR_MIN_SCORE change) and keep it only if the numbers go up.
 
 import fs from "node:fs";
-import { keywordSearch, retrieve } from "../src/retrieve.js";
+import { indexReady, keywordSearch, retrieve } from "../src/retrieve.js";
 import { embedQuery } from "../src/embeddings.js";
 import { searchChunks, stats } from "../src/vectorstore.js";
+import { closeDb } from "../src/db.js";
 
 const TOP_K = Number(process.env.TOP_K || 5); // the same number assistant.js sends to Claude
 const MODES = ["bm25", "vector", "hybrid"];
@@ -27,9 +28,11 @@ const questions = JSON.parse(fs.readFileSync(new URL("./retrieval-questions.json
 const s = await stats();
 if (s.chunks === 0) {
   console.error("No vectors yet: run `npm run embed` first.");
+  await closeDb();
   process.exit(1);
 }
 console.log(`Vectors: ${s.chunks} excerpts (${s.model})`);
+await indexReady(); // load the excerpts from the database for the keyword search
 
 const matches = (chunk, rule) =>
   chunk.source.includes(rule.source) &&
@@ -90,3 +93,4 @@ if (controls.length) {
       `(real questions' median: ${median(real.map((r) => r.vectorTop)).toFixed(2)}; set VECTOR_MIN_SCORE between them)`
   );
 }
+await closeDb();

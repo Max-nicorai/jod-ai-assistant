@@ -12,9 +12,18 @@ export const authApi = baseApi.injectEndpoints({
     }),
 
     // { username, password } → { user }. A wrong password is a 401 with { error }.
+    // The user goes straight into getMe's data, so the route guards know at once and nothing has to be
+    // asked again. Going on to the next page is PublicRoute's job: it does so as soon as getMe has a user.
     login: build.mutation({
       query: (credentials) => ({ url: API_PATHS.AUTH_LOGIN, method: "POST", body: credentials }),
-      invalidatesTags: ["Auth"],
+      async onQueryStarted(_credentials, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(authApi.util.upsertQueryEntries([{ endpointName: "getMe", arg: undefined, value: { user: data.user } }]));
+        } catch {
+          // a wrong password or no connection: the login form shows it
+        }
+      },
     }),
 
     logout: build.mutation({

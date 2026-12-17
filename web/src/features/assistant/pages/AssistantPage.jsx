@@ -1,7 +1,7 @@
 import { Square, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { sessionEnded } from "@/api/baseApi";
 import SectionLoader from "@/components/loaders/SectionLoader";
@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { ChatContainerContent, ChatContainerRoot } from "@/components/ui/chat-container";
 import { ScrollButton } from "@/components/ui/scroll-button";
 import { API_PATHS } from "@/constants/api";
-import { ROUTES } from "@/constants/routes";
 import QuestionBubble from "@/shared/components/QuestionBubble";
 import { forgetChat, openChat, rememberedChat, startJob, whenIdle } from "@/shared/currentChat";
+import { detailsLine } from "@/shared/detailsLine";
+import { useNewQuestion } from "@/shared/hooks/use-new-question";
 // Allowed cross-feature import: another feature's public API hook (to reopen the conversation).
 import { useLazyGetHistoryItemQuery } from "@/features/history/historyApi";
+import { isEscapeTaken } from "@/utils/escapeTaken";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
 import { isStopped, streamAnswer } from "../answerStream";
 import { answerSaved, useGetLevelsQuery, useUndoEditMutation } from "../assistantApi";
@@ -27,7 +29,8 @@ import { toAskRequest } from "../schemas/questionSchema";
 /**
  * The Ask page, as a chat (prompt-kit). Before the first question: a welcome screen with the full
  * question form (files, class details, examples). After it: the conversation scrolls in a chat
- * container that follows new text, with one input pinned underneath for follow-up questions.
+ * container, with one input pinned underneath for follow-up questions. A new answer is read from its
+ * start: the view brings the newest question to the top and stays there while the text streams in below.
  * "Another idea" asks for a different answer to the first question. New answers are streamed.
  * The open conversation is remembered (see @/shared/currentChat): after visiting a past question or
  * another page, the Ask page reopens it from the history so the teacher can carry on.
@@ -38,11 +41,18 @@ import { toAskRequest } from "../schemas/questionSchema";
 // The page's centred column (the layout gives the Ask page the whole width, see layout/Layout).
 const COLUMN = "mx-auto w-full max-w-5xl px-5";
 
-// "Ages 7-9 · 25 students · 45 min · Confidence" from the class details.
-function detailsLine(details, levels) {
-  const { age, classSize, minutes, goal } = details || {};
-  const levelLabel = levels.find((l) => l.id === age)?.label || age;
-  return [levelLabel, classSize && `${classSize} students`, minutes && `${minutes} min`, goal].filter(Boolean).join(" · ");
+// Where the chat scrolls to for a new answer (use-stick-to-bottom's `targetScrollTop`): not the very end,
+// but the newest turn (the last element marked `data-turn`: a follow-up question with its answer, or
+// "Another idea"'s answer), a little below the top edge, so the teacher reads the answer from its start
+// while the rest streams in below. The first answer has no mark: the conversation's top (0) is its start.
+// The library never goes past the real bottom, and leaves a teacher who has scrolled further down alone.
+const TURN_GAP = 24; // px of the previous message left visible above the newest turn
+function newestTurnTop(bottom, { scrollElement, contentElement }) {
+  const turns = contentElement.querySelectorAll("[data-turn]");
+  const turn = turns[turns.length - 1];
+  if (!turn) return 0;
+  const offset = turn.getBoundingClientRect().top - scrollElement.getBoundingClientRect().top;
+  return Math.max(0, scrollElement.scrollTop + offset - TURN_GAP);
 }
 
 // A saved history item → its answers as the page shows them (the same shape a streamed answer has).
@@ -65,7 +75,7 @@ const filesMeta = (files = []) => files.length > 0 && [<span key="files">Files: 
 
 export default function AssistantPage() {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
+  const startNew = useNewQuestion();
   const location = useLocation();
   const { data: levels = [] } = useGetLevelsQuery();
   const [loadThread] = useLazyGetHistoryItemQuery();
@@ -87,17 +97,26 @@ export default function AssistantPage() {
   const isLoading = pending !== null || revising !== null || isUndoing; // one AI job at a time
   const canStop = pending !== null || revising !== null; // streamed AI jobs can be stopped
   const stopRef = useRef(null); // the AbortController of the job being written
+  const chatRef = useRef(null); // the chat container's scroll controls (use-stick-to-bottom)
+  const writing = pending !== null;
 
   // Stop: the stream is cancelled, the server sees it and stops the AI (see answerStream.js).
   const stop = () => stopRef.current?.abort();
 
-  // Esc stops too, while something is being written.
+  // Esc stops too, while something is being written, unless it's closing a menu, dialog or inline box
+  // (capture: true = we look before that has closed, see isEscapeTaken).
   useEffect(() => {
     if (!canStop) return undefined;
-    const onKey = (e) => e.key === "Escape" && stopRef.current?.abort();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e) => e.key === "Escape" && !isEscapeTaken(e) && stopRef.current?.abort();
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [canStop]);
+
+  // A new answer: bring its question to the top (newestTurnTop), even if the teacher had scrolled up to
+  // read something older. The chat then stays there while the answer is written below.
+  useEffect(() => {
+    if (writing) chatRef.current?.scrollToBottom();
+  }, [writing]);
 
   // Stream one answer from the server. Pieces of text are collected and shown once per frame
   // (not once per piece), so long answers stay smooth. Returns true when it worked (false when it
@@ -311,12 +330,6 @@ export default function AssistantPage() {
     }
   }
 
-  // A fresh `state` value starts the page over and forgets this conversation (see @/shared/currentChat).
-  const startNew = () => {
-    forgetChat(); // before navigating, so the history panel stops highlighting the old conversation at once
-    navigate(ROUTES.HOME, { state: { fresh: Date.now() } });
-  };
-
   const errorAlert = error && (
     <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
       {error}
@@ -372,9 +385,16 @@ export default function AssistantPage() {
     // Fills the screen under the 60px top bar; only the chat scrolls. The scroll area spans the whole
     // width (so its scrollbar sits at the right edge), and the messages are centred inside it.
     <div className="flex h-[calc(100svh-60px)] flex-col">
-      {/* Only the inner scroll area (use-stick-to-bottom's, which follows new text) scrolls: overflow-hidden turns
-          off prompt-kit's outer overflow-y-auto, which showed a second scrollbar next to it. */}
-      <ChatContainerRoot className="relative min-h-0 flex-1 overflow-hidden">
+      {/* Only the inner scroll area (use-stick-to-bottom's) scrolls: overflow-hidden turns off prompt-kit's outer
+          overflow-y-auto, which showed a second scrollbar next to it. "Bottom" is the newest turn's start
+          (newestTurnTop), so a long answer isn't followed down to its end while it's written. resize="instant":
+          the library's smooth (spring) scroll overshot that point, hiding the new question. */}
+      <ChatContainerRoot
+        className="relative min-h-0 flex-1 overflow-hidden"
+        contextRef={chatRef}
+        targetScrollTop={newestTurnTop}
+        resize="instant"
+      >
         <ChatContainerContent className={`${COLUMN} gap-6 pt-7 pb-6`} aria-label="Conversation">
           {shown && (
             <EditableQuestion key={shown.question} meta={meta} onEdit={editFor(0)}>
@@ -386,7 +406,7 @@ export default function AssistantPage() {
             const isNewest = index === answers.length - 1;
             const canChange = Boolean(answer.answerId && request?.threadId) && !answer.offTopic;
             return (
-              <div key={answer.answerId ?? answer.id ?? `answer-${index}`} className="space-y-6">
+              <div key={answer.answerId ?? answer.id ?? `answer-${index}`} data-turn={index > 0 || undefined} className="space-y-6">
                 {answer.followUp && (
                   <EditableQuestion meta={filesMeta(answer.files)} onEdit={editFor(index)}>
                     {answer.followUp}
@@ -408,7 +428,7 @@ export default function AssistantPage() {
           })}
 
           {pending && (
-            <div className="space-y-6">
+            <div data-turn={answers.length > 0 || undefined} className="space-y-6">
               {pending.followUp && <QuestionBubble meta={filesMeta(pending.files)}>{pending.followUp}</QuestionBubble>}
               <AnswerCard
                 answer={{ answer: pending.text, followUp: pending.followUp }}
@@ -422,7 +442,7 @@ export default function AssistantPage() {
         {/* Positioned on the button itself, not on a wrapper: when it's hidden (at the bottom) it lets clicks
             through, while a wrapper box would sit invisibly over the answer's buttons (Copy, Download PDF). */}
         <ScrollButton
-          aria-label="Scroll to the newest message"
+          aria-label="Scroll to the newest answer"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-card shadow-md"
         />
       </ChatContainerRoot>

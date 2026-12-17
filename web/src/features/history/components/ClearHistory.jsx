@@ -1,10 +1,10 @@
 import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
-import { forgetChat, rememberedChat } from "@/shared/currentChat";
+import { forgetChat, freshPage, rememberedChat } from "@/shared/currentChat";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
 import { useClearHistoryMutation } from "../historyApi";
 
@@ -13,7 +13,6 @@ import { useClearHistoryMutation } from "../historyApi";
  * with their attached files, after asking first. JOD's answer library keeps the answers.
  */
 export default function ClearHistory({ count }) {
-  const { pathname } = useLocation();
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const [clearHistory, { isLoading }] = useClearHistoryMutation();
@@ -25,16 +24,18 @@ export default function ClearHistory({ count }) {
   }
 
   async function clear() {
-    // An open past question is about to disappear: go to the Ask page first.
-    if (pathname.startsWith(ROUTES.HISTORY)) navigate(ROUTES.HOME);
     try {
       const { deleted } = await clearHistory().unwrap();
       toast.success(deleted === 1 ? "Deleted 1 question from your history" : `Deleted ${deleted} questions from your history`);
       setConfirming(false);
-      // The Ask page's conversation was deleted too: it starts over.
-      if (rememberedChat()) {
-        forgetChat();
-        if (pathname === ROUTES.HOME) navigate(ROUTES.HOME, { state: { fresh: Date.now() } });
+      // Only now, with everything deleted, leave an open past question or start the Ask page over. Any earlier,
+      // and the Ask page could load its conversation again just before it's deleted. (The address is read here,
+      // not when the button was pressed: the teacher may have opened another page meanwhile.)
+      const { pathname } = window.location;
+      const hadChat = Boolean(rememberedChat()); // the Ask page's conversation was deleted too: it starts over
+      if (hadChat) forgetChat();
+      if (pathname.startsWith(ROUTES.HISTORY) || (pathname === ROUTES.HOME && hadChat)) {
+        navigate(ROUTES.HOME, hadChat ? freshPage() : undefined);
       }
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Couldn't clear your history."));
@@ -45,7 +46,12 @@ export default function ClearHistory({ count }) {
   return (
     <div className="border-t p-3">
       {confirming ? (
-        <div role="group" aria-label="Confirm clear history" onKeyDown={(e) => e.key === "Escape" && !isLoading && cancel()}>
+        <div
+          role="group"
+          aria-label="Confirm clear history"
+          data-closes-on-esc // so Esc here doesn't also stop an answer being written
+          onKeyDown={(e) => e.key === "Escape" && !isLoading && cancel()}
+        >
           <p className="text-sm text-[#1f2937]">
             Delete all {count} {count === 1 ? "question" : "questions"} and their attached files?
           </p>

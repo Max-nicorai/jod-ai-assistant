@@ -48,9 +48,13 @@ export const historyApi = baseApi.injectEndpoints({
     }),
 
     // Remove it from this browser's history, with its attached files (JOD's answer library keeps the answers).
+    // Invalidates the item's own copy too, so the Back button doesn't show a deleted question.
     deleteHistoryItem: build.mutation({
       query: (id) => ({ url: `${API_PATHS.HISTORY}/${encodeURIComponent(id)}`, method: "DELETE" }),
-      invalidatesTags: [{ type: "History", id: "LIST" }],
+      invalidatesTags: (result, error, id) => [
+        { type: "History", id: "LIST" },
+        { type: "History", id },
+      ],
     }),
 
     // "Clear history": every question of this browser, with their files. Returns { ok, deleted }.

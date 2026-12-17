@@ -1,0 +1,118 @@
+# On every push: check the code (lint, tests, build). On main, when all of that passed: put it on the test server.
+# How it's set up, step by step: docs/HOSTING.md
+name: Test and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: # the "Run workflow" button
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test # offline: no database, API key or password needed
+      - run: npm run build
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: test # where the secrets and variables below are kept
+    concurrency:
+      group: deploy-test # one deploy at a time, and never stop one halfway
+      cancel-in-progress: false
+    env:
+      DOMAIN: jod-test.duckdns.org
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Is the server set up in GitHub?
+        id: server
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          if [ -z "$EC2_HOST$EC2_USER$EC2_SSH_KEY" ]; then
+            echo "::warning::Not deployed: EC2_HOST, EC2_USER and EC2_SSH_KEY aren't in the \"test\" environment yet (docs/HOSTING.md)."
+            exit 0
+          fi
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY; do
+            [ -n "${!name}" ] || { echo "::error::$name is empty. Add it in GitHub: Settings -> Environments -> test."; exit 1; }
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Make the server's .env
+        if: steps.server.outputs.ready
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AUTH_USERNAME: ${{ secrets.AUTH_USERNAME }}
+          AUTH_PASSWORD: ${{ secrets.AUTH_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          AUTH_NAME: ${{ vars.AUTH_NAME }}
+          MODEL: ${{ vars.MODEL }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          PORT: ${{ vars.PORT }}
+        run: |
+          umask 077
+          bash deploy/write-env.sh > "$RUNNER_TEMP/jod.env"
+
+      - name: Connect to the server
+        if: steps.server.outputs.ready
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/jod.pem
+          cat > ~/.ssh/config <<CONFIG
+          Host jod
+            HostName $EC2_HOST
+            User $EC2_USER
+            IdentityFile ~/.ssh/jod.pem
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 20
+            ServerAliveInterval 30
+            HostKeyAlias jod-test
+            UserKnownHostsFile $GITHUB_WORKSPACE/deploy/known_hosts
+            StrictHostKeyChecking yes
+          CONFIG
+          ssh jod 'test -d ~/jod-ai-assistant/.git' || {
+            echo "::error::Couldn't connect, or the server isn't prepared yet (deploy/setup-server.sh). \"Timed out\" above: port 22 must be open for GitHub in the security group."
+            exit 1
+          }
+
+      - name: Deploy
+        if: steps.server.outputs.ready
+        run: |
+          ssh jod 'umask 077; cat > ~/jod.env.new' < "$RUNNER_TEMP/jod.env"
+          ssh jod 'set -e; cd ~/jod-ai-assistant; git fetch --quiet origin main; git merge --ff-only ${{ github.sha }}; bash deploy/deploy.sh'
+
+      - name: Does the website answer?
+        if: steps.server.outputs.ready
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "https://$DOMAIN/api/auth/me" | grep '"user"'
+          echo "Live: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key and settings from GitHub's computer
+        if: always()
+        run: rm -f ~/.ssh/jod.pem "$RUNNER_TEMP/jod.env"

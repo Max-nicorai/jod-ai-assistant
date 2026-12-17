@@ -3,8 +3,12 @@
 //   data/library.json   → library_entries
 //   data/uploads.json   → uploads
 //   data/requests.jsonl → requests (the cost log)
-// Safe to run again: anything already in the database is skipped. The JSON files are left as they
-// are (a backup); the app doesn't read them any more.
+//   data/documents.json → documents (the list of books)
+//   data/chunks.json    → chunks (the book excerpts); their vectors are made again by the server on its
+//                         next start (or `npm run embed`), so the old data/vectors/ folder isn't needed
+// Safe to run again: anything already in the database is skipped (the books and excerpts are only copied
+// while those tables are still empty, so a book removed since then doesn't come back). The JSON files are
+// left as they are (a backup); the app doesn't read them any more.
 //   npm run import-json
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -12,8 +16,35 @@ import { closeDb, query } from "../src/db.js";
 import { importThread } from "../src/history.js";
 import { saveEntry } from "../src/library.js";
 import { saveRecord } from "../src/files.js";
+import { replaceAllChunks } from "../src/knowledge.js";
 
 const readJson = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : fallback);
+
+const isEmpty = async (table) => (await query(`SELECT 1 FROM ${table} LIMIT 1`)).length === 0;
+
+async function importDocuments() {
+  const meta = readJson("data/documents.json", {});
+  const files = Object.keys(meta);
+  if (!(await isEmpty("documents"))) return "books: skipped, the database already has them";
+  for (const file of files) {
+    const m = meta[file] || {};
+    await query(
+      `INSERT INTO documents (file, pages, text_pages, added_at, indexed_at, removed_at)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (file) DO NOTHING`,
+      [file, m.pages ?? null, m.textPages ?? null, m.addedAt ?? null, m.indexedAt ?? null, m.removedAt ?? null]
+    );
+  }
+  return `books: ${files.length} added`;
+}
+
+async function importChunks() {
+  const chunks = readJson("data/chunks.json", []);
+  if (!(await isEmpty("chunks"))) return "book excerpts: skipped, the database already has them";
+  // In the file's order (a chunk's id was its position). Keys are made for chunks saved before keys existed.
+  const ordered = [...chunks].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+  const saved = await replaceAllChunks(ordered);
+  return `book excerpts: ${saved} of ${chunks.length} added (vectors: made by the server on its next start, or \`npm run embed\`)`;
+}
 
 async function importHistory() {
   const threads = readJson("data/history.json", []);
@@ -88,7 +119,9 @@ async function importRequests() {
 }
 
 try {
-  for (const step of [importHistory, importLibrary, importUploads, importRequests]) console.log(await step());
+  for (const step of [importHistory, importLibrary, importUploads, importRequests, importDocuments, importChunks]) {
+    console.log(await step());
+  }
   console.log("Done. The JSON files are kept as a backup; the app now uses the database.");
 } catch (err) {
   console.error(`Import stopped: ${err.message}`);

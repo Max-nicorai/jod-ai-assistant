@@ -18,9 +18,10 @@ web/dist/
 
 # Cleaned class updates and the search library (contain teaching notes about real classes + book text)
 server/data/class-updates.json
+# (old copies: the book excerpts and the list of books are in the database now)
 server/data/chunks.json
 server/data/documents.json
-# The vector database (embeddings of the book excerpts and saved questions; rebuilt with `npm run embed`)
+# The old LanceDB vector folder (the vectors are in the database now; this folder can be deleted)
 server/data/vectors/
 # The local embedding model, downloaded automatically on first use
 server/models/
@@ -28,3 +29,6 @@ server/models/
 # Files teachers attach in the chatbot (may contain personal or copyrighted material)
 server/uploads/
 server/data/uploads.json
+
+# Keys to the servers: never in git
+*.pem

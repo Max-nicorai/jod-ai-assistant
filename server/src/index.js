@@ -50,6 +50,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { ask, askFollowUp, revisePart } from "./assistant.js";
 import { answerPdf, pdfFileName } from "./pdf.js";
@@ -57,10 +58,10 @@ import { migrate } from "./db.js";
 import { SESSION_COOKIE, SESSION_MS, checkCredentials, configuredAccount, createLoginLimiter, createSession, readSession } from "./auth.js";
 import { MAX_FILES_PER_CONVERSATION, MAX_FOLLOW_UPS, followUpCount, threadFiles } from "./conversation.js";
 import { sendAnswer as streamAnswer } from "./sse.js";
-import { chunkCount, getChunks } from "./retrieve.js"; // chunkCount is a live value: changes when books are added or removed
+import { indexReady } from "./retrieve.js";
 import { AGE_LEVELS, allEntries, recordFeedback, setHidden, syncQuestionEmbeddings } from "./library.js";
-import { warmUp } from "./embeddings.js";
-import { stats as vectorStats, syncChunkVectors } from "./vectorstore.js";
+import { MODEL_ID as vectorModel, warmUp } from "./embeddings.js";
+import { syncChunkVectors } from "./vectorstore.js";
 import {
   LIMITS,
   UploadError,
@@ -116,7 +117,11 @@ const sendAnswer = (req, res, run) => streamAnswer(req, res, run, { errorMessage
 
 const WEB_DIST = path.resolve("../web/dist"); // the React build (npm run build)
 
-const app = express();
+export const app = express(); // exported for the tests, which send it real requests (test/api-security.test.js)
+// On the server every request comes through one proxy on the same machine (Caddy: deploy/setup-server.sh). Believe what it
+// says about the visitor: their own address (or one person's wrong passwords would lock everyone out) and whether
+// they came over https (or the cookies wouldn't be marked Secure). 1 = exactly one proxy; nothing changes without one.
+app.set("trust proxy", 1);
 app.use(express.json());
 
 // ---------- anonymous browser id (for each teacher's own history) ----------
@@ -542,15 +547,14 @@ function sendDocument(removed) {
 app.get("/api/documents/removed/:file/file", sendDocument(true));
 app.get("/api/documents/:file/file", sendDocument(false));
 
-app.delete("/api/documents/removed/:file", documentRoute((req, res) => res.json(deleteRemovedDocument(req.params.file))));
-app.delete("/api/documents/:file", documentRoute((req, res) => res.json(removeDocument(req.params.file))));
-app.post("/api/documents/:file/restore", documentRoute((req, res) => res.status(202).json(restoreDocument(req.params.file))));
-app.post("/api/documents/:file/reindex", documentRoute((req, res) => res.status(202).json(reindexDocument(req.params.file))));
+app.delete("/api/documents/removed/:file", documentRoute(async (req, res) => res.json(await deleteRemovedDocument(req.params.file))));
+app.delete("/api/documents/:file", documentRoute(async (req, res) => res.json(await removeDocument(req.params.file))));
+app.post("/api/documents/:file/restore", documentRoute(async (req, res) => res.status(202).json(await restoreDocument(req.params.file))));
+app.post("/api/documents/:file/reindex", documentRoute(async (req, res) => res.status(202).json(await reindexDocument(req.params.file))));
 
-// Unknown /api routes get a JSON 404 (not the React page).app.use("/api", (req, res) => res.status(404).json({ error: "Unknown API route." }));
+// Unknown /api routes get a JSON 404 (not the React page).
+app.use("/api", (req, res) => res.status(404).json({ error: "Unknown API route." }));
 
-// Serve the built React app. Any other GET returns index.html so React Router can
-// handle URLs like /library on a page refresh.
 // Anything an /api route didn't handle itself (e.g. the database is down): a JSON error the app can show.
 app.use("/api", (err, req, res, next) => {
   console.error(err);
@@ -561,33 +565,60 @@ app.use("/api", (err, req, res, next) => {
   });
 });
 
+// Serve the built React app. Any other GET returns index.html so React Router can
+// handle URLs like /library on a page refresh.
 const hasBuild = fs.existsSync(path.join(WEB_DIST, "index.html"));
 if (hasBuild) {
   app.use(express.static(WEB_DIST));
   app.get("/{*path}", (req, res) => res.sendFile(path.join(WEB_DIST, "index.html")));
 }
 
-// In the background after startup: load the embedding model (downloaded once, the first time) and make
-// the vector database match the books and the answer library. Only new or changed items are embedded,
+// In the background after startup: load the embedding model (downloaded once, the first time) and embed
+// the book excerpts and saved questions that have no vector yet. Only new or changed items are embedded,
 // so after the first run this takes a second or two. Until it's done, search uses keywords only.
 async function prepareVectors() {
   try {
     await warmUp();
-    const books = await syncChunkVectors(getChunks);
+    const books = await syncChunkVectors();
     const questions = await syncQuestionEmbeddings();
-    const s = await vectorStats();
-    const changed = books.added + books.removed + questions.added + questions.removed;
+    const added = books.added + questions.added;
     console.log(
-      `Vectors (${s.model}): ${s.chunks} excerpts, ${s.questions} saved questions` +
-        (changed ? ` (embedded ${books.added + questions.added}, removed ${books.removed + questions.removed})` : "")
+      `Vectors (${vectorModel}): ${books.total} excerpts, ${questions.total} saved questions` + (added ? ` (embedded ${added} now)` : "")
     );
   } catch (err) {
     console.warn(`⚠ Meaning search unavailable, using keyword search only: ${err.message}`);
   }
 }
 
+// After startup: connect to the database (creating or updating its tables), load the book excerpts into
+// the keyword search, carry on indexing books left half done, then make the vectors.
+async function startUp() {
+  try {
+    await migrate();
+    console.log("Database: connected");
+  } catch (err) {
+    console.warn(`⚠ Database unavailable: ${err.message} Start it with \`npm run db:up\`.`);
+    return;
+  }
+  try {
+    const excerpts = await indexReady();
+    console.log(`Book excerpts loaded: ${excerpts}`);
+    if (excerpts === 0) {
+      console.warn("⚠ The book library is empty: answers won't use JOD's books. Run `npm run import-json` (old data/chunks.json) or `npm run ingest`.");
+    }
+    const resumed = await resumeUnfinished();
+    if (resumed.length) console.log(`Documents: carrying on indexing ${resumed.join(", ")}`);
+  } catch (err) {
+    console.warn(`⚠ Couldn't load the book library: ${err.message}`);
+  }
+  await prepareVectors();
+}
+
+// Start the server, but only when this file is the one being run (npm start, npm run dev): a test that
+// imports `app` picks its own port and database.
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-app.listen(PORT, (error) => {
+if (isMain) app.listen(PORT, (error) => {
   if (error) {
     console.error(
       error.code === "EADDRINUSE"
@@ -602,14 +633,7 @@ app.listen(PORT, (error) => {
       ? `App: http://localhost:${PORT}`
       : "No React build found. Use `npm run dev` (app on http://localhost:5173) or run `npm run build` first."
   );
-  console.log(`Book excerpts loaded: ${chunkCount}`);
-  // Connect to the database (and create or update its tables) before the vectors need it.
-  migrate()
-    .then(() => console.log("Database: connected"))
-    .catch((err) => console.warn(`⚠ Database unavailable: ${err.message} Start it with \`npm run db:up\`.`))
-    .finally(prepareVectors);
-  const resumed = resumeUnfinished();
-  if (resumed.length) console.log(`Documents: carrying on indexing ${resumed.join(", ")}`);
+  startUp();
   if (!hasKey) console.warn("⚠ No ANTHROPIC_API_KEY set: new answers will fail until you add it to .env");
   if (!configuredAccount()) console.warn("⚠ No AUTH_USERNAME / AUTH_PASSWORD set: nobody can log in until you add them to .env");
   if (!process.env.SESSION_SECRET) console.warn("⚠ No SESSION_SECRET set: everyone is logged out whenever the server restarts");

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
@@ -16,15 +17,27 @@ const ANNOTATED = Object.fromEntries(
   ])
 );
 
+const NOT_RENDERED = ["img"];
+
 // Renders the AI's markdown answers (headings, lists, tables). Raw HTML is not rendered,
-// so answer text can't inject scripts. Styles: `.prose-answer` in index.css.
+// so answer text can't inject scripts. Pictures aren't either: the browser would load them straight away, so
+// hidden instructions in an uploaded file could make an answer send the conversation to another website
+// inside a picture's address. Answers never need pictures. Styles: `.prose-answer` in index.css.
 // Shared because both the assistant and the history show answers.
-export default function Markdown({ children, className, annotate = false }) {
+// memo: while an answer streams in, the page updates many times a second; the finished answers above it
+// keep their text, so they aren't formatted again each time.
+function Markdown({ children, className, annotate = false }) {
   return (
     <div className={cn("prose-answer", className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={annotate ? ANNOTATED : undefined}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        disallowedElements={NOT_RENDERED}
+        components={annotate ? ANNOTATED : undefined}
+      >
         {children}
       </ReactMarkdown>
     </div>
   );
 }
+
+export default memo(Markdown);

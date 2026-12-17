@@ -1,0 +1,3 @@
+# The test server's public identity (not a secret). GitHub checks it before sending the settings there, so nobody
+# can pretend to be the server. A NEW server has a new one: replace this line (ssh-keyscan -t ed25519 <its IP>).
+jod-test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINwHxfAxrMcVLacQnWsF9HoBYKjA0L4FR354mzY1V4I7

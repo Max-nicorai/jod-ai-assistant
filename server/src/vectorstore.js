@@ -1,38 +1,35 @@
-// The VECTOR DATABASE: LanceDB, running inside this Node process and saving to server/data/vectors/
-// (no separate database server to install or run).
+// The MEANING-SEARCH VECTORS, stored in PostgreSQL with the pgvector extension (db.js), right next to
+// the text they belong to:
 //
-// Two tables:
-//   chunks     one vector per book excerpt, found again by its `key` (see chunkKey in knowledge.js)
-//   questions  one vector per saved answer's question (the answer library, library.js)
+//   chunks.embedding                     one vector per book excerpt (knowledge.js saves the excerpts)
+//   library_entries.question_embedding   one vector per saved answer's question (the answer library, library.js)
 //
-// data/chunks.json and the answer library (database) stay the source of truth. These tables are an INDEX over them
-// that can be thrown away and rebuilt at any time (`npm run embed`). That's why syncing works by key:
-// it adds vectors for new chunks, deletes vectors for chunks that are gone, and never re-embeds a chunk
-// it already has. Search results whose key is no longer in chunks.json are ignored by retrieve.js.
+// A new excerpt or saved answer starts with no vector; syncing embeds every row that has none (or one made
+// by another model) and saves it. A row that's deleted takes its vector with it, so there is nothing to
+// clean up. `npm run embed -- --fresh` (clearVectors) makes them all again.
 //
-// Every row also stores the model that made it. If EMBED_MODEL changes, the old vectors can't be
-// compared with new ones, so the table is rebuilt.
+// Every vector is stored with the model that made it (embedding_model). Searches only compare vectors of
+// the current model (EMBED_MODEL), so after a model change the old ones are simply ignored until they've
+// been made again: they're never mixed.
 //
-// No ANN index is created: with a few thousand rows, an exact scan takes a few milliseconds. Add one
-// (table.createIndex("vector")) only if the library grows past ~100,000 excerpts.
+// Search uses pgvector's cosine distance (<=>); similarity = 1 − distance. No vector index: with a few
+// thousand rows an exact search takes a few milliseconds (see migrations/003_books_and_vectors.sql).
 
-import crypto from "node:crypto";
-import * as lancedb from "@lancedb/lancedb";
+import { query } from "./db.js";
 import { MODEL_ID, embedPassages } from "./embeddings.js";
 
-const DIR = process.env.VECTORS_DIR || "data/vectors";
-const CHUNKS = "chunks";
-const QUESTIONS = "questions";
-const DELETE_BATCH = 500; // keys per delete statement
+const BATCH = 64; // rows embedded and saved per round (keeps memory low on big libraries)
 
-let connection = null;
-const db = () =>
-  (connection ??= lancedb.connect(DIR).catch((err) => {
-    connection = null;
-    throw err;
-  }));
+// pgvector reads a vector written as "[0.1,0.2,…]", which is what JSON gives for an array of numbers.
+const toVector = (numbers) => JSON.stringify(numbers);
 
-// All writes run one after another, so a sync and a delete never interleave.
+// Only these tables and columns are ever put into the SQL below (never text from a request).
+const TARGETS = {
+  chunks: { table: "chunks", id: "key", text: "text", vector: "embedding" },
+  questions: { table: "library_entries", id: "id", text: "question", vector: "question_embedding" },
+};
+
+// All writes run one after another, so two syncs never embed the same rows at the same time.
 let writes = Promise.resolve();
 function queueWrite(fn) {
   const run = writes.then(fn);
@@ -43,140 +40,93 @@ function queueWrite(fn) {
 /** Resolves when every queued write has finished (used by the tests and scripts). */
 export const whenWritten = () => writes;
 
-// Only our own hex ids and keys go into filters, never text a person typed.
-const quoteList = (ids) => ids.map((id) => `'${String(id).replace(/[^a-zA-Z0-9-]/g, "")}'`).join(", ");
-const hash = (text) => crypto.createHash("sha1").update(text).digest("hex");
-
-async function openTable(name) {
-  const conn = await db();
-  return (await conn.tableNames()).includes(name) ? conn.openTable(name) : null;
-}
-
-// The table, or null if it doesn't exist yet. A table made by another model is dropped.
-async function currentTable(name) {
-  const table = await openTable(name);
-  if (!table) return null;
-  const [row] = await table.query().select(["model"]).limit(1).toArray();
-  if (!row || row.model === MODEL_ID) return table;
-  console.log(`Vectors: "${name}" was made with ${row.model}, rebuilding with ${MODEL_ID}`);
-  await (await db()).dropTable(name);
-  return null;
-}
-
-async function addRows(name, table, rows) {
-  if (rows.length === 0) return table;
-  if (table) {
-    await table.add(rows);
-    return table;
-  }
-  return (await db()).createTable(name, rows);
-}
-
-async function deleteIds(table, column, ids) {
-  for (let i = 0; i < ids.length; i += DELETE_BATCH) {
-    await table.delete(`${column} IN (${quoteList(ids.slice(i, i + DELETE_BATCH))})`);
+// Embed every row of a target that has no vector from the current model. Returns how many were embedded.
+async function embedMissing({ table, id, text, vector }) {
+  let added = 0;
+  for (;;) {
+    const rows = await query(
+      `SELECT ${id} AS id, ${text} AS text FROM ${table}
+       WHERE embedding_model IS DISTINCT FROM $1 ORDER BY ${id} LIMIT ${BATCH}`,
+      [MODEL_ID]
+    );
+    if (rows.length === 0) return added;
+    const vectors = await embedPassages(rows.map((r) => r.text));
+    const pairs = rows.map((r, i) => ({ id: r.id, v: toVector(vectors[i]) }));
+    // A row deleted in the meantime simply isn't updated (and so isn't selected again).
+    await query(
+      `UPDATE ${table} AS t SET ${vector} = x.v::vector, embedding_model = $1
+       FROM jsonb_to_recordset($2::jsonb) AS x(id text, v text) WHERE t.${id} = x.id`,
+      [MODEL_ID, JSON.stringify(pairs)]
+    );
+    added += rows.length;
   }
 }
 
-async function columnValues(table, column) {
-  if (!table) return [];
-  return (await table.query().select([column]).toArray()).map((r) => r[column]);
-}
+const countEmbedded = async ({ table }) =>
+  Number((await query(`SELECT count(*) AS n FROM ${table} WHERE embedding_model = $1`, [MODEL_ID]))[0].n);
 
 // ---------- book excerpts ----------
 
-/**
- * Make the chunk vectors match the chunk list: embed new chunks, delete vectors of removed ones.
- * `chunks` can be a function, so a queued sync always uses the newest list.
- */
-export function syncChunkVectors(chunks) {
+/** Embed every excerpt that has no vector yet: { added, total }. */
+export function syncChunkVectors() {
   return queueWrite(async () => {
-    const list = typeof chunks === "function" ? chunks() : chunks;
-    let table = await currentTable(CHUNKS);
-    const stored = new Set(await columnValues(table, "key"));
-    const wanted = new Map(list.map((c) => [c.key, c]));
-
-    const gone = [...stored].filter((key) => !wanted.has(key));
-    const missing = [...wanted.values()].filter((c) => !stored.has(c.key));
-    if (table && gone.length) await deleteIds(table, "key", gone);
-
-    if (missing.length) {
-      const vectors = await embedPassages(missing.map((c) => c.text));
-      const rows = missing.map((c, i) => ({
-        key: c.key,
-        source: c.source,
-        page: c.page ?? 0,
-        kind: c.kind ?? "book",
-        model: MODEL_ID,
-        vector: vectors[i],
-      }));
-      table = await addRows(CHUNKS, table, rows);
-    }
-    return { added: missing.length, removed: gone.length, total: stored.size - gone.length + missing.length };
+    const added = await embedMissing(TARGETS.chunks);
+    return { added, total: await countEmbedded(TARGETS.chunks) };
   });
 }
 
 /** The `k` excerpts closest in meaning to a query vector: [{ key, similarity }], best first. */
 export async function searchChunks(vector, k) {
-  const table = await openTable(CHUNKS);
-  if (!table) return [];
-  const rows = await table.search(vector).distanceType("cosine").select(["key", "_distance"]).limit(k).toArray();
-  return rows.map((r) => ({ key: r.key, similarity: 1 - r._distance }));
+  const rows = await query(
+    `SELECT key, 1 - (embedding <=> $1::vector) AS similarity FROM chunks
+     WHERE embedding_model = $2 ORDER BY embedding <=> $1::vector LIMIT $3`,
+    [toVector(vector), MODEL_ID, k]
+  );
+  return rows.map((r) => ({ key: r.key, similarity: Number(r.similarity) }));
 }
 
 // ---------- saved questions (the answer library) ----------
 
-// Answers are only reused for the same class details, so each question is stored with a hash of them.
-const detailsHash = (detailsKey) => hash(detailsKey);
-
 /** Store (or replace) the vector of one saved answer's question. */
-export function upsertQuestion(id, detailsKey, vector) {
-  return queueWrite(async () => {
-    let table = await currentTable(QUESTIONS);
-    if (table) await deleteIds(table, "id", [id]);
-    await addRows(QUESTIONS, table, [{ id, details: detailsHash(detailsKey), model: MODEL_ID, vector }]);
-  });
+export function upsertQuestion(id, vector) {
+  return queueWrite(() =>
+    query("UPDATE library_entries SET question_embedding = $2::vector, embedding_model = $3 WHERE id = $1", [
+      id,
+      toVector(vector),
+      MODEL_ID,
+    ])
+  );
 }
 
-/**
- * Make the question vectors match the answer library: embed questions that have no vector yet
- * (e.g. answers saved before embeddings existed), delete vectors of answers that are gone.
- * `entries` is [{ id, question, key }] (key = detailsKey).
- */
-export function syncQuestionVectors(entries) {
+/** Embed every saved question that has no vector yet (e.g. answers saved before embeddings existed): { added, total }. */
+export function syncQuestionVectors() {
   return queueWrite(async () => {
-    let table = await currentTable(QUESTIONS);
-    const stored = new Set(await columnValues(table, "id"));
-    const wanted = new Set(entries.map((e) => e.id));
-    const gone = [...stored].filter((id) => !wanted.has(id));
-    const missing = entries.filter((e) => !stored.has(e.id));
-    if (table && gone.length) await deleteIds(table, "id", gone);
-    if (missing.length) {
-      const vectors = await embedPassages(missing.map((e) => e.question));
-      const rows = missing.map((e, i) => ({ id: e.id, details: detailsHash(e.key), model: MODEL_ID, vector: vectors[i] }));
-      table = await addRows(QUESTIONS, table, rows);
-    }
-    return { added: missing.length, removed: gone.length, total: stored.size - gone.length + missing.length };
+    const added = await embedMissing(TARGETS.questions);
+    return { added, total: await countEmbedded(TARGETS.questions) };
   });
 }
 
 /** Saved questions with the same class details, closest first: [{ id, similarity }]. */
 export async function searchQuestions(vector, detailsKey, k) {
-  const table = await openTable(QUESTIONS);
-  if (!table) return [];
-  const rows = await table
-    .search(vector)
-    .distanceType("cosine")
-    .where(`details = '${detailsHash(detailsKey)}'`)
-    .select(["id", "_distance"])
-    .limit(k)
-    .toArray();
-  return rows.map((r) => ({ id: r.id, similarity: 1 - r._distance }));
+  const rows = await query(
+    `SELECT id, 1 - (question_embedding <=> $1::vector) AS similarity FROM library_entries
+     WHERE details_key = $2 AND embedding_model = $3 ORDER BY question_embedding <=> $1::vector LIMIT $4`,
+    [toVector(vector), detailsKey, MODEL_ID, k]
+  );
+  return rows.map((r) => ({ id: r.id, similarity: Number(r.similarity) }));
 }
 
-// ---------- for startup logs ----------
+// ---------- rebuilding and startup logs ----------
+
+/** Forget every vector, so the next sync makes them all again (`npm run embed -- --fresh`). */
+export function clearVectors() {
+  return queueWrite(async () => {
+    for (const { table, vector } of Object.values(TARGETS)) {
+      await query(`UPDATE ${table} SET ${vector} = NULL, embedding_model = NULL`);
+    }
+  });
+}
 
 export async function stats() {
-  const count = async (name) => (await openTable(name))?.countRows() ?? 0;
-  return { model: MODEL_ID, chunks: await count(CHUNKS), questions: await count(QUESTIONS) };
+  return { model: MODEL_ID, chunks: await countEmbedded(TARGETS.chunks), questions: await countEmbedded(TARGETS.questions) };
 }

@@ -4,8 +4,8 @@ import { useGetMeQuery } from "@/features/auth/authApi";
 import { getSafeRedirect } from "@/utils/getSafeRedirect";
 
 /**
- * Pages only for teachers who aren't logged in (the login page). Already logged in → straight on
- * to the page they wanted (?redirect=, checked by getSafeRedirect) or the Ask page.
+ * Pages only for teachers who aren't logged in (the login page). Logged in (already, or just now) →
+ * straight on to the page they wanted (?redirect=, checked by getSafeRedirect) or the Ask page.
  * If the check fails (e.g. the server is down) the page still shows: the login form reports it.
  */
 export default function PublicRoute({ children }) {

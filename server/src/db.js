@@ -1,10 +1,12 @@
-// THE DATABASE: PostgreSQL, where teachers' history, the answer library, uploaded-file records and
-// the cost log are kept (the books, their search index and documents.json stay files for now).
+// THE DATABASE: PostgreSQL, where everything the app keeps is stored: teachers' history, the answer
+// library, uploaded-file records, the cost log, and the book library (the list of books, their excerpts
+// and the meaning-search vectors, with the pgvector extension). Only files themselves stay on disk: the
+// PDFs in sources/ and teachers' attachments in uploads/.
 //
 //   DATABASE_URL=postgres://…   the real database (in development it runs in Docker: docker-compose.yml,
 //                               `npm run db:up`)
-//   DATABASE_URL=pglite:memory  an in-process PostgreSQL (PGlite), used by the tests so they run
-//                               offline without Docker. pglite:<folder> keeps it in a folder instead.
+//   DATABASE_URL=pglite:memory  an in-process PostgreSQL (PGlite, with pgvector), used by the tests so
+//                               they run offline without Docker. pglite:<folder> keeps it in a folder instead.
 //
 // The tables are created and updated automatically on first use, from server/migrations/*.sql
 // (each file runs once, in name order; the ones done are listed in schema_migrations). To change the
@@ -108,8 +110,9 @@ async function pgBackend(url) {
 }
 
 async function pgliteBackend(where) {
-  const { PGlite } = await import("@electric-sql/pglite"); // a dev dependency: only the tests use it
-  const db = where && where !== "memory" ? new PGlite(where) : new PGlite();
+  // Dev dependencies: only the tests use them.
+  const [{ PGlite }, { vector }] = await Promise.all([import("@electric-sql/pglite"), import("@electric-sql/pglite-pgvector")]);
+  const db = new PGlite({ ...(where && where !== "memory" && { dataDir: where }), extensions: { vector } });
   await db.waitReady;
   const wrap = (runner) => ({
     query: async (sql, params = []) => (await runner.query(sql, params)).rows,

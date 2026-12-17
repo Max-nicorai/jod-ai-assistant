@@ -29,6 +29,8 @@ for (const { question, levels } of questions) {
       process.stdout.write(`[${age}] ${question.slice(0, 50)}… idea ${v + 1}/${variants} `);
       // excludeIds = answers we already have, so each new one is a different idea.
       const r = await ask(question, details, { excludeIds: have, fresh: true, origin: "seed" });
+      // ask() still returns an answer it couldn't save; here that's money spent for nothing, so stop.
+      if (!r.id && !r.offTopic) throw new Error("The answer couldn't be saved to the library (see the message above).");
       if (r.id) have.push(r.id);
       created++;
       console.log("✓");

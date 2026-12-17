@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import QuestionBubble from "@/shared/components/QuestionBubble";
 import { continueChat, forgetChat, rememberedChat } from "@/shared/currentChat";
+import { detailsLine } from "@/shared/detailsLine";
 // Allowed cross-feature import: another feature's public API hook.
 import { useGetLevelsQuery } from "@/features/assistant/assistantApi";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
 import HistoryAnswer from "../components/HistoryAnswer";
 import HistoryFiles from "../components/HistoryFiles";
-import { detailsLine, formatWhen } from "../format";
+import { formatWhen } from "../format";
 import { useDeleteHistoryItemMutation, useGetHistoryItemQuery } from "../historyApi";
 
 // Large screens have the past-questions panel on the left, so the back link is only for smaller ones.
@@ -38,8 +39,6 @@ export default function HistoryItemPage() {
   const { data: levels = [] } = useGetLevelsQuery();
   const [deleteItem, { isLoading: isDeleting }] = useDeleteHistoryItemMutation();
   const [confirming, setConfirming] = useState(false);
-
-  const levelLabel = (levelId) => levels.find((l) => l.id === levelId)?.label || levelId;
 
   async function remove() {
     try {
@@ -78,7 +77,7 @@ export default function HistoryItemPage() {
     );
   }
 
-  const details = detailsLine(item.details, levelLabel);
+  const details = detailsLine(item.details, levels);
   // "First answer" / "Another idea 1…" labels, when there was more than one idea for the first question.
   // Follow-up answers get no label: their question bubble sits above them.
   const ideaCount = item.answers.filter((a) => !a.followUp).length;

@@ -4,7 +4,7 @@
 //
 //   question ─┬─► keyword search (BM25, below)      finds exact names: "decision alley", "hot-seating"
 //             └─► meaning search (embeddings.js +   finds the same idea in other words: "two rows of
-//                 vectorstore.js, LanceDB)           students calling out reasons for and against"
+//                 vectorstore.js, pgvector)          students calling out reasons for and against"
 //                        │
 //                        ▼
 //   weighted reciprocal rank fusion: each excerpt scores weight/(60 + its rank) in each list it's in,
@@ -49,38 +49,64 @@ export function tokenize(text) {
     .map((w) => w.replace(/(ing|ies|es|s)$/, "")); // tiny "stemmer": puppets -> puppet
 }
 
-// The keyword index: every chunk's words, plus how many chunks contain each word.
-// Built when the app starts, and rebuilt by loadIndex() whenever the Documents page adds or
-// removes a book, so new books are searchable straight away without restarting the server.
-// (The meaning index lives in LanceDB and is kept in step by vectorstore.syncChunkVectors.)
+// The keyword index, kept in memory: for every word, the chunks it's in and how often (counted once, here,
+// so a search only looks at the chunks that contain one of its words and never counts anything again).
+// Loaded from the database (table "chunks") the first time it's needed, and loaded again by reloadIndex()
+// whenever the Documents page adds or removes a book, so new books are searchable straight away without
+// restarting the server. (The meaning index is the chunks' vectors in the database, see vectorstore.js.)
 let chunks = [];
 let byKey = new Map(); // chunk key -> chunk, to turn vector search results back into excerpts
-let docTokens = [];
+let postings = new Map(); // word -> [chunk number, times, chunk number, times, …]
+let lengths = []; // how many words each chunk has
 let avgLen = 1;
-let docFreq = new Map(); // how many chunks contain each word
-export let chunkCount = 0;
+let chunkCount = 0;
 
-export function loadIndex(list = readChunks()) {
-  const tokens = list.map((c) => tokenize(c.text));
-  const freq = new Map();
-  for (const t of tokens) {
-    for (const word of new Set(t)) freq.set(word, (freq.get(word) || 0) + 1);
-  }
+function loadIndex(list) {
+  const words = new Map();
+  const sizes = list.map((chunk, i) => {
+    const tokens = tokenize(chunk.text);
+    const times = new Map();
+    for (const word of tokens) times.set(word, (times.get(word) || 0) + 1);
+    for (const [word, count] of times) {
+      if (!words.has(word)) words.set(word, []);
+      words.get(word).push(i, count);
+    }
+    return tokens.length;
+  });
   const keys = new Map();
   for (const c of list) if (!keys.has(c.key)) keys.set(c.key, c);
   // Swap everything in at once, so a search never sees half an index.
   chunks = list;
   byKey = keys;
-  docTokens = tokens;
-  avgLen = tokens.reduce((sum, t) => sum + t.length, 0) / (tokens.length || 1) || 1;
-  docFreq = freq;
+  postings = words;
+  lengths = sizes;
+  avgLen = sizes.reduce((sum, n) => sum + n, 0) / (sizes.length || 1) || 1;
   chunkCount = list.length;
   return chunkCount;
 }
 
-loadIndex();
+// Loads run one after another, each reading the table after the one before it has finished, so the last
+// load always includes the last change (two quick changes can't leave an older list in place).
+let loading = Promise.resolve();
+let firstLoad = null;
 
-/** All chunks currently searched (read-only). */
+/** Read the chunks from the database again and swap them in. Resolves to how many there are. */
+export function reloadIndex() {
+  const run = loading.then(async () => loadIndex(await readChunks()));
+  loading = run.catch(() => {});
+  return run;
+}
+
+/** Resolves once the index has been loaded (the first call loads it; a failed load is tried again next time). */
+export function indexReady() {
+  firstLoad ??= reloadIndex().catch((err) => {
+    firstLoad = null;
+    throw err;
+  });
+  return firstLoad;
+}
+
+/** All chunks currently searched (read-only). Call indexReady() first. */
 export const getChunks = () => chunks;
 
 // ---------- keyword search (BM25) ----------
@@ -88,30 +114,27 @@ export const getChunks = () => chunks;
 const K1 = 1.5; // standard BM25 settings
 const B = 0.75;
 
-function score(queryWords, i) {
-  const tokens = docTokens[i];
-  let total = 0;
-  for (const word of queryWords) {
-    const tf = tokens.filter((t) => t === word).length;
-    if (tf === 0) continue;
-    const df = docFreq.get(word) || 0;
-    const idf = Math.log(1 + (chunks.length - df + 0.5) / (df + 0.5)); // rare words count more
-    total += idf * ((tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * tokens.length) / avgLen)));
-  }
-  return total;
-}
-
 /** Keyword search only: the top `k` chunks by BM25 score, best first. */
 export function keywordSearch(question, k = 5) {
-  const queryWords = [...new Set(tokenize(question))];
-  return chunks
-    .map((chunk, i) => ({ ...chunk, score: score(queryWords, i) }))
-    .filter((c) => c.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, k);
+  const scores = new Map(); // chunk number -> score, only for chunks with at least one of the words
+  for (const word of new Set(tokenize(question))) {
+    const found = postings.get(word);
+    if (!found) continue;
+    const df = found.length / 2; // how many chunks contain the word
+    const idf = Math.log(1 + (chunks.length - df + 0.5) / (df + 0.5)); // rare words count more
+    for (let n = 0; n < found.length; n += 2) {
+      const i = found[n];
+      const tf = found[n + 1];
+      scores.set(i, (scores.get(i) || 0) + idf * ((tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * lengths[i]) / avgLen))));
+    }
+  }
+  return [...scores]
+    .sort(([i, a], [j, b]) => b - a || i - j) // equal scores: in the library's order
+    .slice(0, k)
+    .map(([i, score]) => ({ ...chunks[i], score }));
 }
 
-// ---------- meaning search (embeddings + LanceDB) ----------
+// ---------- meaning search (embeddings + pgvector) ----------
 
 function withTimeout(promise, ms) {
   let timer;
@@ -126,7 +149,7 @@ export async function vectorSearch(question, k = 5) {
   const vector = await withTimeout(embedQuery(question), QUERY_TIMEOUT_MS);
   const hits = await searchChunks(vector, k);
   return hits
-    .filter((h) => h.similarity >= VECTOR_MIN_SCORE && byKey.has(h.key)) // skip vectors of removed books
+    .filter((h) => h.similarity >= VECTOR_MIN_SCORE && byKey.has(h.key)) // only chunks the index has loaded
     .map((h) => ({ ...byKey.get(h.key), similarity: h.similarity }));
 }
 
@@ -142,6 +165,7 @@ function warnFallback(err) {
  * `vectorRank` (1 = first, null = not found by that search) so answers can be traced back.
  */
 export async function retrieve(question, k = 5, { mode = MODE } = {}) {
+  await indexReady();
   // Keyword-only mode (or meaning search unavailable) ranks by BM25 alone, deep enough to fill `k`.
   const keywordDepth = mode === "hybrid" ? KEYWORD_CANDIDATES : Math.max(k, KEYWORD_CANDIDATES);
   const keyword = mode === "vector" ? [] : keywordSearch(question, keywordDepth);

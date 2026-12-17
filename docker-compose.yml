@@ -3,7 +3,7 @@
 # Never run "docker compose down -v": -v deletes the volume, so every saved row is lost.
 services:
   db:
-    image: pgvector/pgvector:pg17 # PostgreSQL 17 with vector search (to replace LanceDB later)
+    image: pgvector/pgvector:pg17 # PostgreSQL 17 with pgvector (the book search's vectors)
     container_name: jod-db
     restart: unless-stopped
     environment:

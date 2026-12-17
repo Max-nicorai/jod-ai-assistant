@@ -1,9 +1,9 @@
-import { BookMarked, Paperclip, PencilLine, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { Paperclip, RefreshCw, Undo2 } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Message, MessageAction, MessageActions, MessageAvatar } from "@/components/Message";
 import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/ui/loader";
-import { Message, MessageAction, MessageActions, MessageAvatar } from "@/components/ui/message";
+import AnswerBadges from "@/shared/components/AnswerBadges";
 import AnswerSources from "@/shared/components/AnswerSources";
 import CopyAnswerButton from "@/shared/components/CopyAnswerButton";
 import DownloadPdfButton from "@/shared/components/DownloadPdfButton";
@@ -14,38 +14,15 @@ import ChangePartPopover from "./ChangePartPopover";
 
 const CARD = "relative min-w-0 flex-1 rounded-lg border bg-card p-5 shadow-[0_2px_5px_rgba(0,0,0,0.08)] sm:p-6";
 
-function Badges({ answer }) {
-  const edited = answer.editCount > 0 && (
-    <Badge variant="secondary" className="gap-1 font-normal text-[#4b5563]">
-      <PencilLine aria-hidden="true" /> Edited
-    </Badge>
-  );
-  if (answer.fromLibrary) {
-    return (
-      <>
-        <Badge variant="secondary" className="gap-1 bg-brand-soft font-normal text-brand-strong">
-          <BookMarked aria-hidden="true" /> From the JOD answer library
-        </Badge>
-        {edited}
-      </>
-    );
-  }
-  // Follow-up answers get no label: their question bubble right above already says what they are.
-  if (answer.followUp) return edited || null;
-  const [Icon, label] =
-    answer.files?.length > 0 ? [Paperclip, "New answer based on your file"] : [Sparkles, "New answer, saved to the library"];
-  return (
-    <>
-      <Badge variant="secondary" className="gap-1 font-normal text-[#4b5563]">
-        <Icon aria-hidden="true" /> {label}
-      </Badge>
-      {edited}
-    </>
-  );
+// What a new answer is called here. No `id` = saving it to the library failed (the answer itself is fine),
+// so don't say it was saved.
+function newAnswerBadge(answer) {
+  if (answer.files?.length > 0) return { newIcon: Paperclip, newLabel: "New answer based on your file" };
+  return { newLabel: answer.id ? "New answer, saved to the library" : "New answer" };
 }
 
 /**
- * One AI turn in the chat (prompt-kit Message): the JOD logo, the answer card, and its actions.
+ * One AI turn in the chat: the JOD logo, the answer card, and its actions.
  * - `writing`: the answer is still arriving (streamed). With no text yet it shows the progress
  *   checklist (`steps`, see AnswerProgress; `loadingLabel` until the first step arrives); then the
  *   text grows in place. Sources and actions appear once it's finished.
@@ -103,7 +80,12 @@ export default function AnswerCard({
       <article className={CARD} aria-busy={revising ? "true" : undefined}>
         {/* empty:hidden: a follow-up answer has no badge, so no empty gap either. */}
         <div className="mb-4 flex flex-wrap items-center gap-2 empty:hidden">
-          <Badges answer={answer} />
+          <AnswerBadges
+            fromLibrary={answer.fromLibrary}
+            followUp={answer.followUp}
+            edited={answer.editCount > 0}
+            {...newAnswerBadge(answer)}
+          />
           {revising && (
             <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <Loader variant="typing" size="sm" /> {revising.step?.label ?? "Changing the highlighted part"}…

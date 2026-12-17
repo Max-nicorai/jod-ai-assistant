@@ -100,7 +100,7 @@ export default function DocumentsPage() {
       )}
 
       <p className="text-xs text-muted-foreground">
-        There's no login yet, so anyone using the app can change the documents.
+        Anyone who is logged in can add, remove or delete these documents, for everyone.
       </p>
     </div>
   );

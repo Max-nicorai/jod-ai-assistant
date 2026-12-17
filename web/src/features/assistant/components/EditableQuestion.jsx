@@ -13,7 +13,8 @@ import { editQuestionSchema } from "../schemas/editQuestionSchema";
  * question in a box right there; sending asks it again, and the new answer replaces this question's
  * answer and everything after it (like editing a message in a chat).
  * - `onEdit(question)`: ask the edited question. Not passed → no Edit button (e.g. while an answer
- *   is being written, or for old answers that can't be changed).
+ *   is being written, or for old answers that can't be changed). If the box is already open then, it stays
+ *   open with what was typed, and "Ask again" waits until `onEdit` is back.
  * - `meta`: the small print under the bubble (class details, files), as for QuestionBubble.
  */
 export default function EditableQuestion({ children, meta, onEdit }) {
@@ -31,8 +32,9 @@ export default function EditableQuestion({ children, meta, onEdit }) {
   }
 
   const submit = handleSubmit(({ question }) => {
+    if (!onEdit) return; // another answer is being written: keep the box and its text (Enter ends up here too)
     setEditing(false);
-    if (question.trim() !== children.trim()) onEdit?.(question.trim()); // unchanged: nothing to ask again
+    if (question.trim() !== children.trim()) onEdit(question.trim()); // unchanged: nothing to ask again
   });
 
   if (!editing) {
@@ -55,6 +57,7 @@ export default function EditableQuestion({ children, meta, onEdit }) {
     <form
       onSubmit={submit}
       noValidate
+      data-closes-on-esc // so Esc here doesn't also stop an answer being written
       onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
       className="ml-auto w-full max-w-[85%] space-y-1.5"
     >
@@ -83,7 +86,7 @@ export default function EditableQuestion({ children, meta, onEdit }) {
                   Cancel
                 </Button>
                 <PromptInputAction tooltip="Ask again (Enter)">
-                  <Button type="submit" size="sm" className="bg-brand text-white hover:bg-[#d1226b]">
+                  <Button type="submit" size="sm" disabled={!onEdit} className="bg-brand text-white hover:bg-[#d1226b]">
                     <ArrowUp aria-hidden="true" /> Ask again
                   </Button>
                 </PromptInputAction>
@@ -93,8 +96,10 @@ export default function EditableQuestion({ children, meta, onEdit }) {
         />
         <FieldError errors={[errors.question]} />
       </Field>
-      <p className="text-right text-xs text-muted-foreground">
-        The answer to this question, and everything after it, will be replaced.
+      <p className="text-right text-xs text-muted-foreground" role="status">
+        {onEdit
+          ? "The answer to this question, and everything after it, will be replaced."
+          : "Another answer is being written. You can ask this again when it's finished."}
       </p>
     </form>
   );

@@ -2,11 +2,12 @@
 
 JOD AI Drama Teaching Assistant (MVP). Two halves:
 - `server/`: Node 22 + Express API and the RAG pipeline (plain JS, ESM): hybrid search = BM25 + local
-  embeddings (`embeddings.js`, transformers.js) in an embedded LanceDB vector store (`vectorstore.js`). See README.
-  History, the answer library, uploads' records and the cost log are in **PostgreSQL** (Docker, `docker-compose.yml`),
+  embeddings (`embeddings.js`, transformers.js) stored in PostgreSQL with pgvector (`vectorstore.js`). See README.
+  Everything the app keeps is in **PostgreSQL** (Docker image with pgvector, `docker-compose.yml`): history, the answer library,
+  uploads' records, the cost log, the books (`documents`), their excerpts (`chunks`) and the vectors,
   reached ONLY through `server/src/db.js` (`query`, `transaction`). Schema changes = a new numbered file in
-  `server/migrations/` (applied on start and by `npm run migrate`; never edit one that has run). Book excerpts
-  (`chunks.json`), `documents.json` and `vectors/` are still files.
+  `server/migrations/` (applied on start and by `npm run migrate`; never edit one that has run). Only files stay on disk:
+  the PDFs (`server/sources/`) and teachers' attachments (`server/uploads/`).
 - `web/`: React (Vite, **JavaScript**) frontend using a **Feature-Based (Hybrid) architecture**.
 
 The frontend rules below are mandatory. **No duplicate files and no alternative patterns** (second API layer,
@@ -21,14 +22,20 @@ axios, Context for server data, another state library, a second router setup) wi
 - Database: `npm run db:up` (start PostgreSQL in Docker; needed before `npm run dev`) · `db:down` · `db:logs` · `db:psql` ·
   `npm run migrate` · `npm run import-json` (one-off copy of the old `data/*.json` files; safe to repeat)
 - Data: `npm run ocr` · `npm run ingest` · `npm run embed` · `npm run retrieval` · `npm run seed` · `npm run golden` (server)
-- Tests run offline: they set `EMBED_PROVIDER=fake`, a temp `VECTORS_DIR` and `DATABASE_URL=pglite:memory` (PGlite: a real
+- Tests run offline: they set `EMBED_PROVIDER=fake` and `DATABASE_URL=pglite:memory` (PGlite with the pgvector extension: a real
   PostgreSQL inside the test process, no Docker). Scripts that touch the database end with `await closeDb()`
+- `index.js` exports `app` and only starts listening when it's the file being run. `server/test/api-security.test.js` sends it real requests:
+  every `/api` route needs the login (read from the router, so new routes are covered) and a browser only reaches its own chats and files.
+  A new route that takes a chat or file id needs a line in its cross-browser tests
+- Hosting (docs/HOSTING.md): a push to `main` runs `.github/workflows/ci-cd.yml` (lint, tests, build, then a deploy to the test server with
+  `deploy/deploy.sh`). A new setting the server needs goes in `deploy/write-env.sh` AND the workflow's env list AND GitHub's `test` environment.
+  The server runs behind one proxy (Caddy): `app.set("trust proxy", 1)`
 - `.env` lives at the root and is read by the server (`--env-file-if-exists=../.env`)
 
 ## Frontend stack
 Vite 8 · React 19 · Tailwind CSS v4 (`@tailwindcss/vite`; no tailwind.config / postcss config) ·
 shadcn/ui (`radix-vega`, lucide) re-themed to Joy of Drama · Redux Toolkit + RTK Query · react-router-dom 7 (BrowserRouter) ·
-react-hook-form + zod · sonner · react-markdown + remark-gfm · prompt-kit (chat UI, shadcn registry)
+react-hook-form + zod (`zod/mini`) · sonner · react-markdown + remark-gfm · prompt-kit (chat UI, shadcn registry)
 
 ## Folder structure (web/src)
 ```
@@ -43,9 +50,11 @@ features/auth/            # authApi (getMe, login, logout), pages/LoginPage, sch
 features/assistant/       # assistantApi, answerStream, pages/AssistantPage, components/, hooks/, schemas/, constants
 features/history/         # historyApi, pages/HistoryItemPage, components/ (HistoryPanel, shown by HistorySidebar on large screens and in the ☰ slide-out menu (layout/MobileMenu) on phones/tablets; rows have a ⋯ menu: Rename, Pin, Delete)
 features/documents/       # documentsApi, pages/DocumentsPage, components/ (read/add/remove the books the search uses)
-components/ui/            # shadcn CLI output incl. prompt-kit (prompt-input, message, chat-container…), don't hand-edit
+components/ui/            # shadcn CLI output incl. prompt-kit (prompt-input, chat-container…), don't hand-edit
+components/Message        # chat turn parts (avatar, actions); our copy of prompt-kit's message without its Markdown/shiki
 components/loaders/       # PageLoader, SectionLoader
-shared/                   # components/Markdown (used by both features), config/routes.config (NAV), currentChat
+shared/                   # used by 2+ features: components/ (Markdown, AnswerBadges, QuestionBubble…), hooks/use-new-question (every
+                          # "New question" button), detailsLine, currentChat, config/routes.config (NAV)
 lib/utils  utils/         # cn() · lazyWithRetry, LazyErrorBoundary, storage, getApiErrorMessage
 ```
 
@@ -93,7 +102,8 @@ shadcn files stay as generated.
   page state in `AssistantPage`, and `answerSaved(threadId)` from `assistantApi` invalidates the History tags
   afterwards. Before the text the server sends `step` events (shown as a checklist, `AnswerProgress`); the
   Stop button / Esc aborts the fetch, `sendAnswer` (in `sse.js`) sees the closed connection and aborts the Claude call
-  (nothing saved; the stopped request is still logged with its tokens). Every other request stays in RTK Query (including `/api/revise/undo`: `useUndoEditMutation`).
+  (nothing saved; the stopped request is still logged with its tokens). Esc that closes a menu, dialog or inline box
+  must not stop the answer (`utils/escapeTaken`): mark a new inline box that closes on Esc with `data-closes-on-esc`. Every other request stays in RTK Query (including `/api/revise/undo`: `useUndoEditMutation`).
 - File downloads are plain links (the browser cookie identifies the teacher): attached files
   (`/api/files/:id`, `HistoryFiles`) and "Download PDF" (`/api/history/:id/answers/:answerId/pdf`,
   `shared/components/DownloadPdfButton`; the server builds the PDF in `server/src/pdf.js` with pdfkit + marked).
@@ -105,6 +115,7 @@ shadcn files stay as generated.
 - Login (one demo account from `.env`: `AUTH_USERNAME`, `AUTH_PASSWORD`, `AUTH_NAME`, `SESSION_SECRET`; see
   `server/src/auth.js`). The server sets a signed httpOnly session cookie (12 h); every `/api` route except
   `/api/auth/*` returns 401 without it. `GET /api/auth/me` → `{ user }` or `{ user: null }` (tag `Auth`).
+  A successful login writes its user straight into `getMe` (`authApi`), and `PublicRoute` then goes on to the next page.
 - `PrivateRoute` wraps every page except `/login` (not logged in → `/login?redirect=…`); `PublicRoute` wraps the
   login page (logged in → `getSafeRedirect(redirect)`, which only allows this app's own paths).
 - Any 401 (`baseQueryWithReauth`, or a streamed answer via `dispatch(sessionEnded())`) re-checks `getMe`, so the
@@ -114,6 +125,7 @@ shadcn files stay as generated.
   account don't see each other's questions. Real accounts should add a users table and move it to the user's id.
 
 ## Forms
+Schemas use `import * as z from "zod/mini"` with `.check(z.trim(), z.minLength(…))`, not the full `zod` (it can't be tree-shaken).
 react-hook-form + `zodResolver` + shadcn `Field` / `FieldLabel` / `FieldError` (the `form` component isn't in this
 preset's registry; Selects use react-hook-form `Controller`). Schemas live in `features/<x>/schemas/`.
 Chat inputs use prompt-kit `PromptInput` through a `Controller` (Enter sends, Shift+Enter is a new line).
@@ -126,7 +138,8 @@ Chat inputs use prompt-kit `PromptInput` through a `Controller` (Enter sends, Sh
 English only for now (approved; languages are an open question for JOD). If added: i18next with `en` + `hi`.
 
 ## Env
-Only `config/env` reads `import.meta.env`. `VITE_API_BASE_URL` is optional (empty = same origin).
+Only `config/env` reads `import.meta.env`. The API is always on the app's own address (the login cookie needs that), so there's
+no setting for it.
 
 ## shadcn/ui
 Add components only via `npx shadcn@latest add <name>` (run inside `web/`). Don't edit `components/ui/*`;
@@ -134,7 +147,9 @@ wrap them in `shared/components/` instead. prompt-kit components come the same w
 (`npx shadcn@latest add "https://prompt-kit.com/c/<name>.json"`); answer "no" when the CLI asks to overwrite
 `button.jsx` (it's JOD-themed). Answers use our own `shared/components/Markdown` (not prompt-kit's `markdown`):
 its `annotate` prop adds `data-md-start/end` source positions that "change this part" relies on.
-`web/package.json` has `"sideEffects": ["**/*.css"]` so unused generated code (shiki) is tree-shaken: keep it.
+`web/package.json` has `"sideEffects": ["**/*.css"]` so unused generated code is tree-shaken: keep it.
+Not used on purpose: the generated `message`, `markdown`, `code-block` (they need shiki, marked, remark-breaks) and `sonner` (needs
+next-themes; `layout/AppToaster` uses the sonner package directly).
 
 ## Joy of Drama theme (required: must match the JOD web app, `C:\Users\maxbg\jod-web`)
 - Tokens live in `web/src/index.css` (`:root`), copied from jod-web's CSS: pink `--jod-pink` #db2777 (buttons, focus),

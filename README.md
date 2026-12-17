@@ -16,8 +16,8 @@ jod-ai-assistant/
 │   │   ├── assistant.js  library check → retrieve → ask Claude → save answer
 │   │   ├── retrieve.js   hybrid search: keywords (BM25) + meaning (vectors), merged (reloads when books change)
 │   │   ├── embeddings.js the local embedding model (bge-small, runs in Node, no API key)
-│   │   ├── vectorstore.js the vector database (LanceDB, files in data/vectors/)
-│   │   ├── knowledge.js  reading PDFs (+ OCR), cutting them into chunks, saving chunks.json
+│   │   ├── vectorstore.js the meaning-search vectors (PostgreSQL + pgvector)
+│   │   ├── knowledge.js  reading PDFs (+ OCR), cutting them into chunks, saving them (table chunks)
 │   │   ├── documents.js  the Documents page: add, remove, restore, re-index a book
 │   │   ├── prompt.js     JOD's teaching approach and curriculum: the AI's instructions
 │   │   ├── library.js    the answer library (FR5)
@@ -25,7 +25,7 @@ jod-ai-assistant/
 │   │   └── db.js         the one connection to PostgreSQL (and PGlite for tests)
 │   ├── migrations/       the database tables, as numbered .sql files (applied automatically)
 │   ├── scripts/          ocr · ingest · embed · retrieval-test · seed · golden (demo report) · migrate · import-json
-│   ├── data/             chunks.json (book excerpts) · documents.json · vectors/ (the old history/library JSON files are only a backup now)
+│   ├── data/             class-updates.json (input for ingest) · old JSON files and vectors/, kept only as a backup (everything is in the database now)
 │   ├── models/           the embedding model, downloaded on first use (not in git)
 │   ├── sources/          JOD's PDFs (not in git: copyrighted) · ocr/ · removed/
 │   └── test/
@@ -54,7 +54,7 @@ Teacher question (+ JOD level, class size, minutes, goal)
    ├─► retrieve.js    RETRIEVE: find the 5 most relevant excerpts in JOD's books
    │                    keyword search (BM25)  ─┐
    │                    meaning search         ─┴─► merged ranking (reciprocal rank fusion)
-   │                    (question → embedding → nearest excerpts in the LanceDB vector database)
+   │                    (question → embedding → nearest excerpts, pgvector in PostgreSQL)
    │
    ├─► assistant.js   AUGMENT: JOD instructions (prompt.js) + excerpts + class details + question
    │                  GENERATE: Claude writes the answer, citing excerpts as [S1], [S2]
@@ -67,9 +67,9 @@ Teacher question (+ JOD level, class size, minutes, goal)
 | Point | How |
 |---|---|
 | Model | `Xenova/bge-small-en-v1.5` (384 numbers per text), run **inside the server** with transformers.js. No API key, no cost, no text leaves the server. Downloaded once (~35 MB) to `server/models/` |
-| Database | **LanceDB**, embedded: no separate server. Files in `server/data/vectors/`: table `chunks` (one vector per excerpt) and `questions` (one per saved answer's question) |
-| Source of truth | `chunks.json` and the answer library (database table `library_entries`). The vectors are an index over them, matched by each chunk's `key` (a hash of book + page + text), so a chunk is only ever embedded once and `npm run embed -- --fresh` can rebuild everything |
-| Kept up to date | On server start (in the background), by `npm run ingest`, and by the Documents page after adding/removing a book. Changing `EMBED_MODEL` rebuilds automatically |
+| Database | **PostgreSQL with pgvector**, the same database as everything else. Each excerpt's vector is in its own row (`chunks.embedding`), each saved question's in `library_entries.question_embedding`, with the model that made it. Search = cosine distance (`<=>`), exact (no index needed at this size) |
+| Kept in step | A chunk's primary key is its `key` (a hash of book + page + text), so saving a book again keeps the vectors of unchanged chunks: a chunk is only ever embedded once. Deleting a chunk deletes its vector. `npm run embed -- --fresh` makes them all again |
+| Kept up to date | On server start (in the background), by `npm run ingest`, and by the Documents page after adding/removing a book. Changing `EMBED_MODEL` makes them again automatically (old vectors are ignored meanwhile, never mixed) |
 | If it can't run | Search falls back to keywords only and the library to shared key words, with a warning in the log. Answers never fail because of embeddings |
 | Measured (`npm run retrieval`) | Right page in the top 5: questions using the book's words **13/14 → 14/14**; reworded questions **4/14 → 6/14** (keywords only → hybrid). `bge-base` was 3× slower and no better on these questions |
 | Answer library | Reused when the meaning is almost the same (cosine ≥ 0.9, `MATCH_THRESHOLD`): "Where should I begin when teaching voice modulation?" matches the saved "I have to teach voice modulation…" (0.97). Strict on purpose: a session plan on "body language" vs the saved "facial expression" one scores 0.88 and is not reused |
@@ -142,7 +142,7 @@ On large screens the Ask page has a **past-questions panel** beside the icon sid
 
 | Point | How |
 |---|---|
-| Whose history | **Per browser.** There's no login yet, so the server gives each browser an anonymous id in an httpOnly cookie (`jod_client`, 1 year). When login is added, use the user's id instead (`req.clientId` in `server/src/index.js`) |
+| Whose history | **Per browser.** Everyone shares one login for now, so the server gives each browser an anonymous id in an httpOnly cookie (`jod_client`, 1 year). When teachers get their own accounts, use the user's id instead (`req.clientId` in `server/src/index.js`) |
 | What's saved | A copy of each answer as it was shown, so history doesn't change if JOD later removes an answer from the library. Off-topic questions are kept too |
 | "Another idea" | `/api/ask` returns a `threadId`; the page sends it back with "Another idea" so those answers join the same history item |
 | Attached files | Only the browser that uploaded a file can open it (`GET /api/files/:id`). Files uploaded before this feature have no owner, so they can't be opened from history |
@@ -157,8 +157,8 @@ Clearing the browser's cookies starts a new, empty history, and history doesn't 
 
 | Action | What happens |
 |---|---|
-| **Add** (drop or choose PDFs) | The server checks the file: a real PDF (first bytes `%PDF-`), not password-protected, under 100 MB / 1,000 pages, not already in the library (same file name or same title). It's moved to `server/sources/` and the page gets an answer at once ("queued"). In the background the server reads every page, OCRs scanned pages, cuts the text into chunks, saves `data/chunks.json` and **reloads the search**. The page shows "Page 62 of 245" while it works |
-| **Remove** | The PDF and its OCR text move to `server/sources/removed/`, its chunks leave `chunks.json`, and the search reloads. It's no longer used for new answers. Saved answers in the answer library still list it as a source |
+| **Add** (drop or choose PDFs) | The server checks the file: a real PDF (first bytes `%PDF-`), not password-protected, under 100 MB / 1,000 pages, not already in the library (same file name or same title). It's moved to `server/sources/` and the page gets an answer at once ("queued"). In the background the server reads every page, OCRs scanned pages, cuts the text into chunks, saves them in the database and **reloads the search**. The page shows "Page 62 of 245" while it works |
+| **Remove** | The PDF and its OCR text move to `server/sources/removed/`, its chunks (and their vectors) leave the database, and the search reloads. It's no longer used for new answers. Saved answers in the answer library still list it as a source |
 | **Restore** | Moves it back and indexes it again (fast: the OCR text was kept) |
 | **Read again** | Re-indexes one book, e.g. after a failure |
 | **Delete for good** | Only for removed books: deletes the PDF and its OCR text |
@@ -166,7 +166,7 @@ Clearing the browser's cookies starts a new, empty history, and history doesn't 
 | Point | How |
 |---|---|
 | One book at a time | Indexing jobs wait in a queue: OCR is heavy (about 10 s per scanned page) |
-| Never a broken library | `chunks.json` is written to a temporary file and then renamed; the search index is swapped in one step |
+| Never a broken library | A book's chunks are saved in one database transaction (all or nothing), changes run one after another, and the search index is swapped in one step |
 | Server restarted half way | Books that were added but not finished are indexed again on startup |
 | Bad OCR | OCR on a picture (cover, illustration) gives gibberish with low confidence. Pages under **50 %** confidence are left out (real text scores 60–95 %) |
 | Safety | Only names that are really in the folder are accepted, so a request can't reach other files (e.g. `../.env`). Uploads get a random name until they pass the checks |
@@ -193,7 +193,7 @@ JOD's class updates are shown on the page but still managed with `npm run class-
 - **No level filter in search yet:** a question about grade 3 can retrieve Performers (older) class updates. The AI is told to prefer the matching level; a proper filter by JOD level is the next search improvement.
 - **Copyright:** the books in `server/sources/` are copyrighted. JOD must confirm we can use them (§9.1).
 - **Curriculum is from 2022–23.** Update `server/src/prompt.js` when JOD sends the new pedagogy list.
-- **Not built yet (needs decisions):** real accounts (today: one demo login from `.env`) and hosting for the pilot (§9.7, §9.8); database backups (`docker compose exec db pg_dump`) once it holds real data; no access control on the Library and Documents pages (anyone using the app can change them); English only (§9.12).
+- **Not built yet (needs decisions):** real accounts (today: one demo login from `.env`) (§9.7, §9.8). Hosting on the test server: `docs/HOSTING.md`; database backups (`docker compose exec db pg_dump`) once it holds real data; no access control on the Library and Documents pages (anyone using the app can change them); English only (§9.12).
 - **Documents:** only PDFs (not Word) can be added to the library. Don't run `npm run ingest` while the Documents page is indexing a book.
 # jod-ai-assistant
 # jod-ai-assistant

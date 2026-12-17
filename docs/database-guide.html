@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JOD database guide</title>
+<meta name="claude:search" content="An interactive guide that explains databases using the JOD AI Teaching Assistant as the example. Follow one teacher question step by step through the PostgreSQL tables, explore every table and column in plain words, try a simplified meaning-search demo, and test yourself with a short quiz. Pink and white, like a friendly course page or textbook chapter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#140a10);--soft:light-dark(#ffe6f2,#2a1220);--ink:light-dark(#1f2430,#f6eaf0);--head:light-dark(#111827,#ffffff);
+--muted:light-dark(#5b6170,#c9b4bf);--line:light-dark(#ecd3df,#3d2131);--card:light-dark(#ffffff,#1d0f17);
+--pink:light-dark(#db2777,#f472b6);--pinkInk:light-dark(#ffffff,#1a0711);--deep:light-dark(#3b0a24,#0c0509);--deepInk:#fbe9f2;
+--ok:light-dark(#0f7a4a,#5fd39a);--bad:light-dark(#b42318,#ff8a80);--code:light-dark(#fbf3f7,#24121c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Jost,"Futura","Century Gothic",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{color:var(--head);line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(28px,3.6vw,40px);font-weight:700}
+h3{font-size:20px;font-weight:600}
+p{margin:0 0 1em;max-width:68ch}
+a{color:var(--pink)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;background:var(--code);padding:.08em .35em;border-radius:5px;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:0;font:14px/1.5 ui-monospace,Consolas,monospace}
+pre code{background:none;padding:0}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.soft{background:var(--soft)}
+.deep{background:var(--deep);color:var(--deepInk)}
+.deep h2,.deep h3{color:#fff}
+.lead{font-size:19px;color:var(--muted)}
+.deep .lead{color:#e9c9da}
+.small{font-size:14px;color:var(--muted)}
+.scroll{overflow-x:auto}
+nav.links{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.links .row{display:flex;gap:4px;padding:8px max(5vw,16px);white-space:nowrap}
+nav.links a{flex:none;text-decoration:none;color:var(--ink);font-size:15px;padding:8px 12px;border-radius:999px}
+nav.links a:hover{background:var(--soft);color:var(--pink)}
+@media(max-width:900px){nav.links{position:static}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.card h3{font-size:18px;margin-bottom:.3em}
+.card p{font-size:16px;margin:0}
+.card .eg{margin-top:8px;font-size:14px;color:var(--muted)}
+.btn{border:0;border-radius:8px;padding:10px 16px;min-height:44px;background:var(--pink);color:var(--pinkInk);font-weight:600}
+.btn.ghost{background:transparent;color:var(--pink);border:1.5px solid var(--pink)}
+.btn:disabled{opacity:.4;cursor:default}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:clamp(20px,3vw,44px);align-items:start}
+@media(max-width:980px){.hero{grid-template-columns:1fr}}
+.hero p.lead{margin-top:10px}
+.facts{display:flex;flex-wrap:wrap;gap:22px;margin-top:18px}
+.facts div{font-size:14px;color:var(--muted)}
+.facts b{display:block;font-size:32px;color:var(--pink);line-height:1.1}
+.machine{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px -18px rgba(120,20,70,.45)}
+.pipe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin-bottom:12px}
+.pipe div{border:1.5px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.25;text-align:center;transition:.2s}
+.pipe div b{display:block;font-size:14px;color:var(--head)}
+.pipe div.on{border-color:var(--pink);background:var(--soft)}
+.db{border:2px solid var(--pink);border-radius:12px;padding:10px;position:relative}
+.db>.tag{position:absolute;top:-12px;left:12px;background:var(--card);padding:0 8px;font-size:13px;font-weight:600;color:var(--pink)}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.group{font-size:12.5px;color:var(--muted)}
+.group>span{display:block;margin:2px 2px 4px}
+.tbl{display:flex;justify-content:space-between;gap:6px;align-items:center;width:100%;text-align:left;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:7px 9px;margin-bottom:6px;font-size:14px;min-height:40px;transition:.2s}
+.tbl code{background:none;padding:0;font-size:13.5px}
+.tbl em{font-style:normal;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 7px;visibility:hidden}
+.tbl.r{border-color:var(--pink)}.tbl.r em{visibility:visible;background:var(--soft);color:var(--pink)}
+.tbl.w{border-color:var(--pink);background:var(--pink);color:var(--pinkInk)}.tbl.w em{visibility:visible;background:var(--pinkInk);color:var(--pink)}
+.tbl.w code{color:var(--pinkInk)}
+.mem{font-size:13px;color:var(--muted);margin-top:6px}
+.step{margin-top:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.step .num{width:38px;height:38px;border-radius:50%;background:var(--pink);color:var(--pinkInk);display:grid;place-items:center;font-weight:700}
+.step h3{margin:4px 0 4px;font-size:18px}
+.step p{font-size:15.5px;margin:0}
+.ctrl{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.dots{display:flex;gap:6px;margin-left:auto}
+.dots button{width:12px;height:12px;border-radius:50%;border:0;padding:0;background:var(--line)}
+.dots button.on{background:var(--pink)}
+.dots button{position:relative}.dots button::after{content:"";position:absolute;inset:-14px}
+
+/* compare */
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:10px}
+.vs .card ul{margin:8px 0 0;padding-left:20px;font-size:16px}
+.vs .card.good{border:2px solid var(--pink)}
+
+/* table explorer */
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.tabs button{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:44px;font-size:15px}
+.tabs button.on{background:var(--pink);border-color:var(--pink);color:var(--pinkInk)}
+.tabs button code{background:none;padding:0;color:inherit}
+.detail{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
+@media(max-width:860px){.detail{grid-template-columns:1fr}}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--head);font-size:14px}
+td code{white-space:nowrap}
+.type{font-size:13px;color:var(--pink);font-weight:500;white-space:nowrap}
+.key{font-size:11.5px;font-weight:600;background:var(--soft);color:var(--pink);border-radius:999px;padding:1px 7px;margin-left:4px;white-space:nowrap}
+.rowcard{background:var(--code);border-radius:10px;padding:14px;font:14px/1.55 ui-monospace,Consolas,monospace;overflow-x:auto}
+.rowcard div{white-space:pre-wrap;overflow-wrap:anywhere}
+.rowcard span{color:var(--pink)}
+.when{margin-top:12px;font-size:15.5px}
+.when li{margin-bottom:4px}
+
+/* figures */
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+.fig svg{min-width:560px}
+
+/* steps list */
+.flow{display:grid;gap:10px;margin-top:8px;counter-reset:f}
+.flow div{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;font-size:16px}
+.flow div::before{counter-increment:f;content:counter(f);width:30px;height:30px;border-radius:50%;background:var(--soft);color:var(--pink);font-weight:700;display:grid;place-items:center}
+
+/* vector demo */
+.vec{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:860px){.vec{grid-template-columns:1fr}}
+.qs{display:grid;gap:8px;margin:10px 0}
+.qs button{text-align:left;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:10px 12px;min-height:44px;font-size:15.5px}
+.qs button.on{border-color:var(--pink);background:var(--soft)}
+.bars div{display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;margin-bottom:8px;font-size:14.5px}
+.bars .bar{height:10px;border-radius:5px;background:var(--line);grid-column:1/-1;overflow:hidden}
+.bars .bar i{display:block;height:100%;background:var(--pink);border-radius:5px;transition:width .3s}
+.bars b{text-align:right;color:var(--pink)}
+
+/* timeline */
+.mig{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:10px}
+.mig .card b{color:var(--pink);font-family:ui-monospace,Consolas,monospace;font-size:14px}
+
+/* deep band */
+.deep .card{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16);color:var(--deepInk)}
+.deep .card h3{color:#fff}
+.deep code{background:rgba(255,255,255,.12);color:#fff}
+.say{font-size:clamp(19px,2.2vw,23px);line-height:1.45;color:#fff;max-width:60ch}
+details{border-top:1px solid rgba(255,255,255,.18);padding:12px 0}
+details summary{cursor:pointer;font-weight:600;font-size:17px;min-height:32px}
+details p{margin:8px 0 0;color:#ecd2e0}
+
+/* cheat sheet */
+.cmd{display:grid;gap:12px}
+.cmd .card{display:grid;gap:8px}
+.cmd .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.copy{border:1.5px solid var(--pink);background:transparent;color:var(--pink);border-radius:7px;padding:6px 12px;min-height:36px;font-size:14px;font-weight:600}
+
+/* quiz */
+.quiz{display:grid;gap:16px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.q h3{font-size:18px}
+.opts{display:grid;gap:8px;margin-top:8px}
+.opts button{text-align:left;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:10px 12px;min-height:44px;font-size:16px}
+.opts button.right{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.opts button.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.why{margin-top:8px;font-size:15.5px;display:none}
+.q.done .why{display:block}
+.score{font-size:20px;font-weight:600;color:var(--pink)}
+footer{font-size:14px;color:var(--muted)}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--muted);font-size:12.5px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band soft">
+  <div class="wrap hero">
+    <div>
+      <h1>How the JOD app remembers everything</h1>
+      <p class="lead">A database is the app's memory. This guide uses the JOD AI Teaching Assistant to explain how one works: what is stored, where, and how the app finds it again in a fraction of a second.</p>
+      <p>Press <b>Next</b> in the step-through to follow one teacher's question from the moment they press Send. Each step lights up the tables the app <b>reads</b> or <b>writes</b>.</p>
+      <div class="facts">
+        <div><b>9</b>tables</div>
+        <div><b>1,225</b>book excerpts</div>
+        <div><b>8</b>books</div>
+        <div><b>1</b>database for everything</div>
+      </div>
+      <p class="small" style="margin-top:14px">Counts at the time of writing (December 2026).</p>
+    </div>
+
+    <div class="machine" aria-label="Follow one question through the database">
+      <div class="pipe" id="pipe">
+        <div data-p="browser"><b>Browser</b>teacher's phone or laptop</div>
+        <div data-p="server"><b>Server</b>Express, index.js</div>
+        <div data-p="dbjs"><b>db.js</b>the only door to the database</div>
+        <div data-p="claude"><b>Claude</b>writes the answer</div>
+      </div>
+      <div class="db"><span class="tag">PostgreSQL database (in Docker)</span>
+        <div class="groups" id="groups"></div>
+        <div class="mem" id="mem">Plus a copy of the excerpts kept in the server's memory for fast keyword search.</div>
+      </div>
+      <div class="step" aria-live="polite">
+        <div class="num" id="snum">1</div>
+        <div><h3 id="stitle"></h3><p id="stext"></p></div>
+      </div>
+      <div class="ctrl">
+        <button class="btn ghost" id="prev">Back</button>
+        <button class="btn" id="next">Next</button>
+        <div class="dots" id="dots"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<nav class="links" aria-label="Sections"><div class="row scroll">
+  <a href="#basics">What a database is</a><a href="#words">Key words</a><a href="#tables">Our tables</a><a href="#links">How tables connect</a>
+  <a href="#talking">How the app talks to it</a><a href="#vectors">Meaning search</a><a href="#migrations">Changing tables</a>
+  <a href="#safety">Where it lives</a><a href="#tryit">Try it yourself</a><a href="#explain">Explain it</a><a href="#quiz">Quiz</a>
+</div></nav>
+
+<section class="band" id="basics">
+  <div class="wrap grid2">
+    <div>
+      <h2>A database is an organised memory that many people can use at once</h2>
+      <p class="lead">Think of a school office with filing cabinets, run by a careful clerk.</p>
+      <p>The <b>cabinets</b> are the <b>tables</b>: one for conversations, one for saved answers, one for books, and so on. Every <b>folder</b> in a cabinet is a <b>row</b>, and every folder has the same printed form with the same boxes: those boxes are the <b>columns</b>.</p>
+      <p>The <b>clerk</b> is the database program, <b>PostgreSQL</b>. Nobody opens the cabinets themselves. You hand the clerk a written request ("find every conversation from this browser, newest first"), and the clerk fetches it, quickly and safely, even when twenty teachers ask at the same moment.</p>
+      <p>The language for those written requests is <b>SQL</b> (say "sequel" or "S-Q-L").</p>
+    </div>
+    <div>
+      <h3>Why we moved from JSON files to a database</h3>
+      <div class="vs">
+        <div class="card">
+          <h3>Before: JSON files</h3>
+          <p>Like one long notebook per topic (<code>history.json</code>, <code>chunks.json</code>…).</p>
+          <ul>
+            <li>Every save rewrote the whole notebook</li>
+            <li>Two saves at once could wipe each other out</li>
+            <li>Finding one thing meant reading everything</li>
+            <li>Each server copy had its own files</li>
+          </ul>
+        </div>
+        <div class="card good">
+          <h3>Now: PostgreSQL</h3>
+          <p>Like the clerk with filing cabinets.</p>
+          <ul>
+            <li>A save changes only the rows it touches</li>
+            <li>Many teachers can save at the same moment safely</li>
+            <li>Indexes find one row among millions instantly</li>
+            <li>One place to back up, ready for more servers</li>
+          </ul>
+        </div>
+      </div>
+      <p class="small" style="margin-top:12px">Only the files themselves stay on disk: JOD's PDFs (<code>server/sources/</code>) and teachers' attachments (<code>server/uploads/</code>). The database keeps their details.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band soft" id="words">
+  <div class="wrap">
+    <h2>The words you need, in plain English</h2>
+    <p class="lead">Learn these and you can follow any database conversation. Each comes with an example from our app.</p>
+    <div class="cards" id="glossary"></div>
+  </div>
+</section>
+
+<section class="band" id="tables">
+  <div class="wrap">
+    <h2>Our 9 tables, one by one</h2>
+    <p class="lead">Pick a table to see its columns, what each one means, an example row, and when the app uses it.</p>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="detail" id="detail"></div>
+    <p class="small" style="margin-top:14px">Example rows are made up to show the shape of the data. They aren't real teacher questions.</p>
+  </div>
+</section>
+
+<section class="band soft" id="links">
+  <div class="wrap grid2">
+    <div>
+      <h2>Tables point at each other with ids</h2>
+      <p>A conversation has many answers, and an answer can have many edits. Instead of copying the conversation into every answer, each answer just stores the conversation's id in <code>thread_id</code>. That pointer is a <b>foreign key</b>.</p>
+      <p>The database guards these pointers. It refuses an answer for a conversation that doesn't exist, and when a teacher deletes a conversation, <b>ON DELETE CASCADE</b> removes its answers and their edits too. Nothing is left behind.</p>
+      <p>Some links are looser on purpose. An answer remembers which saved answer it came from (<code>library_id</code>), and a book's excerpts find their book by its title. These work like a note saying "see folder 42" rather than a guarded pointer.</p>
+    </div>
+    <figure class="fig">
+      <svg viewBox="0 0 640 330" role="img" aria-label="threads has many answers, answers have many answer_edits; answers point loosely to library_entries; chunks match documents by title">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g font-family="Jost, sans-serif" font-size="13" fill="currentColor">
+          <rect x="20" y="30" width="150" height="64" rx="10" fill="none" stroke="var(--pink)" stroke-width="2"/>
+          <text x="95" y="56" text-anchor="middle" font-weight="600" font-size="15">threads</text>
+          <text x="95" y="76" text-anchor="middle" opacity=".75">one conversation</text>
+          <rect x="245" y="30" width="150" height="64" rx="10" fill="none" stroke="var(--pink)" stroke-width="2"/>
+          <text x="320" y="56" text-anchor="middle" font-weight="600" font-size="15">answers</text>
+          <text x="320" y="76" text-anchor="middle" opacity=".75">thread_id → threads</text>
+          <rect x="470" y="30" width="150" height="64" rx="10" fill="none" stroke="var(--pink)" stroke-width="2"/>
+          <text x="545" y="56" text-anchor="middle" font-weight="600" font-size="15">answer_edits</text>
+          <text x="545" y="76" text-anchor="middle" opacity=".75">answer_id → answers</text>
+          <line x1="170" y1="62" x2="243" y2="62" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+          <text x="207" y="52" text-anchor="middle">1 to many</text>
+          <line x1="395" y1="62" x2="468" y2="62" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+          <text x="432" y="52" text-anchor="middle">1 to many</text>
+          <text x="320" y="122" text-anchor="middle" fill="var(--pink)" font-weight="600">delete a thread → its answers and edits go too (cascade)</text>
+
+          <rect x="245" y="160" width="150" height="64" rx="10" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <text x="320" y="186" text-anchor="middle" font-weight="600" font-size="15">library_entries</text>
+          <text x="320" y="206" text-anchor="middle" opacity=".75">saved answers</text>
+          <line x1="320" y1="96" x2="320" y2="158" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+          <text x="328" y="146" opacity=".8">library_id (loose)</text>
+
+          <rect x="20" y="250" width="150" height="64" rx="10" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <text x="95" y="276" text-anchor="middle" font-weight="600" font-size="15">chunks</text>
+          <text x="95" y="296" text-anchor="middle" opacity=".75">book excerpts</text>
+          <rect x="470" y="250" width="150" height="64" rx="10" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <text x="545" y="276" text-anchor="middle" font-weight="600" font-size="15">documents</text>
+          <text x="545" y="296" text-anchor="middle" opacity=".75">the books</text>
+          <line x1="172" y1="282" x2="468" y2="282" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+          <text x="320" y="272" text-anchor="middle" opacity=".8">source = the book's title (loose)</text>
+        </g>
+      </svg>
+      <figcaption>Solid boxes and arrows are guarded by the database; dashed arrows are loose links the app keeps itself.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="talking">
+  <div class="wrap">
+    <h2>How the app talks to the database</h2>
+    <p class="lead">Every request goes through one file, <code>server/src/db.js</code>. One door means one place to keep the rules.</p>
+    <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))">
+      <div class="card">
+        <h3>query: one request</h3>
+        <p>The app sends SQL plus the values separately:</p>
+        <pre style="margin-top:8px"><code>query("SELECT * FROM threads WHERE client_id = $1", [browserId])</code></pre>
+        <p class="eg">The <code>$1</code> is a blank the database fills in itself. A teacher's text is never glued into the SQL, so typing something like <code>' OR 1=1</code> can't trick the database. This attack is called <b>SQL injection</b>, and parameters stop it.</p>
+      </div>
+      <div class="card">
+        <h3>transaction: all or nothing</h3>
+        <p>Some jobs need several changes that must happen together. Saving a book replaces dozens of excerpts:</p>
+        <div class="flow" style="margin-top:8px">
+          <div>BEGIN: the clerk starts a private draft</div>
+          <div>Delete the book's old excerpts, insert the new ones</div>
+          <div>COMMIT: everyone sees the new version at once</div>
+        </div>
+        <p class="eg">If anything fails half way (even a power cut), it ROLLS BACK: the old version stays as it was. Like a bank transfer: money never leaves one account without reaching the other.</p>
+      </div>
+      <div class="card">
+        <h3>The connection pool: 10 phone lines</h3>
+        <p>Opening a connection to the database is slow, like dialling a number. So <code>db.js</code> keeps up to 10 connections open and shares them. A request borrows a free line, uses it for a moment, and hands it back.</p>
+        <p class="eg">That's why many teachers can be answered at the same time without the database being overloaded.</p>
+      </div>
+      <div class="card">
+        <h3>Tests use a pretend database</h3>
+        <p>When we run <code>npm test</code>, the tests use <b>PGlite</b>: a real PostgreSQL that runs inside the test program, in memory, with pgvector too. Its address is <code>pglite:memory</code>.</p>
+        <p class="eg">Tests run offline in seconds, and the real database is never touched.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band soft" id="vectors">
+  <div class="wrap">
+    <h2>Meaning search: finding ideas, not just words</h2>
+    <div class="vec">
+      <div>
+        <p>A teacher might ask about "two rows of students calling out reasons for and against". The book calls this <b>conscience alley</b>, so the words barely match. Keyword search would miss it.</p>
+        <p>So every excerpt also gets an <b>embedding</b>: a list of 384 numbers that captures its meaning, made by a small AI model (bge-small) running inside our server. Texts with similar meanings get similar numbers, like places on a map that are close together.</p>
+        <p>These numbers live in the database in a column of type <code>vector</code>, added by the <b>pgvector</b> extension. To search, the app turns the question into numbers too and asks PostgreSQL for the closest excerpts with the <code>&lt;=&gt;</code> operator. Closeness is measured as <b>cosine similarity</b>, from 0 (unrelated) to 1 (same meaning).</p>
+        <p>The app then <b>merges</b> both lists: keyword search (exact names like "hot-seating") and meaning search (same idea, other words). Saved answers work the same way: a new question reuses a saved answer only if their meanings score 0.9 or higher and the class details match.</p>
+      </div>
+      <div class="card">
+        <h3>Try it: pick a teacher's question</h3>
+        <div class="qs" id="qs"></div>
+        <svg id="plot" viewBox="0 0 320 220" role="img" aria-label="Excerpts drawn as dots; the chosen question's arrow points closest to the excerpt with the most similar meaning" style="width:100%;height:auto;color:var(--ink)"></svg>
+        <div class="bars" id="bars" style="margin-top:10px"></div>
+        <p class="small">Simplified to 2 numbers so it can be drawn. Real embeddings have 384 numbers, but closeness works the same way.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="migrations">
+  <div class="wrap">
+    <h2>Changing the tables safely: migrations</h2>
+    <p class="lead">The shape of the tables (names, columns, types) is called the <b>schema</b>. We change it only with numbered recipe files in <code>server/migrations/</code>.</p>
+    <div class="mig">
+      <div class="card"><b>001_initial.sql</b><h3>The first tables</h3><p>Conversations, answers, edits, the answer library, uploaded files and the cost log.</p></div>
+      <div class="card"><b>002_rename_and_pin.sql</b><h3>Rename and pin</h3><p>Added <code>title</code> and <code>pinned_at</code> to conversations for the ⋯ menu.</p></div>
+      <div class="card"><b>003_books_and_vectors.sql</b><h3>The books move in</h3><p>Turned on pgvector, added <code>documents</code> and <code>chunks</code>, and a vector column for saved questions.</p></div>
+    </div>
+    <div class="grid2" style="margin-top:22px">
+      <div>
+        <h3>How it works</h3>
+        <div class="flow">
+          <div>When the server starts, it looks in the <code>schema_migrations</code> table to see which recipes have run.</div>
+          <div>It runs any new ones in number order, each inside a transaction, so a broken recipe changes nothing.</div>
+          <div>It writes each finished recipe's name into <code>schema_migrations</code>, so it never runs twice.</div>
+        </div>
+      </div>
+      <div>
+        <h3>The two golden rules</h3>
+        <p><b>Never edit a recipe that has already run.</b> The database has already cooked it, so editing the file changes nothing there, and a new database would end up different from the old one.</p>
+        <p><b>Need a change? Add the next number:</b> <code>004_something.sql</code>. Every copy of the database (your laptop, a server, the tests) then ends up exactly the same.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band soft" id="safety">
+  <div class="wrap">
+    <h2>Where the database lives, and how it stays safe</h2>
+    <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))">
+      <div class="card"><h3>In a Docker container</h3><p>PostgreSQL runs in a sealed box called <code>jod-db</code>, started with <code>npm run db:up</code>. The image is <code>pgvector/pgvector:pg17</code>: PostgreSQL 17 with vector search built in.</p></div>
+      <div class="card"><h3>Data in a volume</h3><p>The rows are saved in a Docker <b>volume</b> named <code>jod-db-data</code>, so they survive restarts and even deleting the container. Never run <code>docker compose down -v</code>: the <code>-v</code> deletes the volume and every row with it.</p></div>
+      <div class="card"><h3>Only this computer can connect</h3><p>It listens on <code>127.0.0.1:5432</code>, which means "this computer only". Other devices on the network can't reach it.</p></div>
+      <div class="card"><h3>Password in .env</h3><p>The database password and address are in the <code>.env</code> file, which never goes into git or the code.</p></div>
+      <div class="card"><h3>Each browser sees its own history</h3><p>Conversations are stored with a <code>client_id</code> from the browser's cookie, so people sharing the demo login don't see each other's questions. Real teacher accounts would move this to a users table.</p></div>
+      <div class="card"><h3>Backups: still to do</h3><p>No automatic backup is set up yet. Before real teachers use it, schedule <code>pg_dump</code> (PostgreSQL's copy tool) or use a hosted database with daily backups.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tryit">
+  <div class="wrap grid2">
+    <div>
+      <h2>Try it yourself</h2>
+      <p class="lead">Open the database console from the project folder, then type any of these. Each ends with a semicolon.</p>
+      <div class="cmd" id="cmds"></div>
+    </div>
+    <div>
+      <h3>Reading SQL out loud</h3>
+      <p>SQL reads almost like English. Take this request:</p>
+      <pre><code>SELECT question, created_at
+FROM threads
+WHERE client_id = 'abc'
+ORDER BY updated_at DESC
+LIMIT 10;</code></pre>
+      <p style="margin-top:12px">Read it as: "<b>Show me</b> the question and the date, <b>from</b> the conversations cabinet, <b>only</b> for browser abc, <b>newest first</b>, <b>at most</b> 10."</p>
+      <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))">
+        <div class="card"><h3>SELECT</h3><p>read rows</p></div>
+        <div class="card"><h3>INSERT</h3><p>add a new row</p></div>
+        <div class="card"><h3>UPDATE</h3><p>change a row</p></div>
+        <div class="card"><h3>DELETE</h3><p>remove rows</p></div>
+      </div>
+      <p class="small" style="margin-top:12px">Stick to SELECT when exploring: it only reads. Type <code>\q</code> to leave the console.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band deep" id="explain">
+  <div class="wrap">
+    <h2>How to explain it to anyone</h2>
+    <p class="lead">Ready-made explanations, from 30 seconds to a full answer.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>In 30 seconds</h3>
+        <p class="say">"The app keeps everything in a PostgreSQL database: teachers' conversations, saved answers, costs, and JOD's book content with its AI search index. It's like a filing system with a careful clerk: many teachers can use it at once, nothing gets overwritten, and it finds things instantly."</p>
+      </div>
+      <div class="card">
+        <h3>In 2 minutes, for a manager</h3>
+        <p>"We have 9 tables. Three hold the conversations: questions, answers, and edits for Undo. One is the answer library, which reuses good answers for similar questions and saves money. Two hold JOD's books: the list of books and 1,225 excerpts, each with a meaning fingerprint so the AI finds the right page even when the teacher uses different words. One logs every request with its token cost. The others track uploads and table versions. Tables change only through numbered migration files, every multi-step save is all-or-nothing, and the tests run on a throwaway copy, so the real data is never at risk."</p>
+      </div>
+    </div>
+    <h3 style="margin-top:28px">Questions people will ask</h3>
+    <div id="faq"></div>
+  </div>
+</section>
+
+<section class="band" id="quiz">
+  <div class="wrap">
+    <h2>Check yourself</h2>
+    <p class="lead">Six questions. Pick an answer to see whether you're right, and why.</p>
+    <div class="quiz" id="quizBox"></div>
+    <p class="score" id="score" style="margin-top:16px"></p>
+    <button class="btn ghost" id="again" style="margin-top:6px">Start the quiz again</button>
+  </div>
+</section>
+
+<section class="band soft">
+  <div class="wrap">
+    <footer>Based on the JOD AI Teaching Assistant's code: <code>server/src/db.js</code>, <code>server/migrations/</code>, <code>server/src/vectorstore.js</code>. Example rows are made up.</footer>
+  </div>
+</section>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/* ---------- the tables ---------- */
+const TABLES = [
+  { name: "threads", group: "Conversations", what: "One row per conversation: the first question a teacher asked and its class details.",
+    cols: [["id", "text", "pk", "The conversation's unique name (a random UUID)"], ["client_id", "text", "", "Which browser it belongs to (from the jod_client cookie)"], ["question", "text", "", "The first question"], ["details", "jsonb", "", "Class details: age level, class size, minutes, goal"], ["files", "jsonb", "", "Files attached to the first question"], ["title", "text", "", "The teacher's own name for it (Rename), or empty"], ["pinned_at", "timestamptz", "", "When it was pinned, or empty if not pinned"], ["created_at / updated_at", "timestamptz", "", "When it started, and when it last changed"]],
+    row: { id: "'7f3c…e21a'", client_id: "'b91d…04c2'", question: "'A warm-up game for 25 ten-year-olds?'", details: '{"age":"seekers","classSize":"25","minutes":"30"}', title: "null", pinned_at: "null" },
+    when: ["Saved when a teacher asks a new question", "Read to show the history panel, newest first (index threads_by_client)", "Changed by Rename and Pin; deleted by Delete"] },
+  { name: "answers", group: "Conversations", what: "Every answer in a conversation, in order: the first answer, \"Another idea\" and follow-ups.",
+    cols: [["id", "text", "pk", "The answer's unique name"], ["thread_id", "text", "fk", "Which conversation it belongs to (points to threads.id)"], ["position", "int", "", "0 = first answer, then 1, 2, 3…"], ["follow_up", "text", "", "The follow-up question, if this answers one"], ["answer", "text", "", "The answer itself, in Markdown"], ["sources", "jsonb", "", "The book excerpts it cites ([S1], [S2]…)"], ["from_library", "boolean", "", "true if it was reused from the answer library"], ["library_id", "text", "", "The saved answer it came from or was saved as"], ["edited_at", "timestamptz", "", "When part of it was last changed"]],
+    row: { id: "'c04a…9b17'", thread_id: "'7f3c…e21a'", position: "0", answer: "'## Warm-up: Zip Zap Zop …'", sources: '[{"ref":"S1","source":"Drama Conventions","page":4}]', from_library: "false" },
+    when: ["Saved after Claude finishes writing", "Read to show a past conversation", "Replaced from that point when a teacher edits an earlier question"] },
+  { name: "answer_edits", group: "Conversations", what: "Every \"change this part\" edit on an answer, kept so Undo can put the old text back.",
+    cols: [["answer_id", "text", "pk", "The answer that was changed (points to answers.id)"], ["seq", "int", "pk", "1, 2, 3… in order; Undo takes the last one"], ["start_offset", "int", "", "Where in the answer the changed part starts"], ["before_text", "text", "", "The part before the change"], ["after_text", "text", "", "The part after the change"], ["instruction", "text", "", "What the teacher asked for, e.g. \"make it shorter\""]],
+    row: { answer_id: "'c04a…9b17'", seq: "1", before_text: "'Play for 10 minutes…'", after_text: "'Play for 5 minutes…'", instruction: "'make it shorter'" },
+    when: ["Saved when a teacher changes a selected part", "Read and deleted by Undo"],
+    note: "Its primary key is two columns together (answer_id + seq): a composite key." },
+  { name: "library_entries", group: "Answer library", what: "Good answers saved for reuse. A new question with the same meaning and class details gets one instantly, for free.",
+    cols: [["id", "text", "pk", "The saved answer's unique name"], ["question", "text", "", "The question it answered"], ["details_key", "text", "", "Class details squeezed into one text, e.g. curious|25|30|"], ["answer", "text", "", "The saved answer"], ["served", "int", "", "How many times it was reused"], ["hidden", "boolean", "", "true = JOD hid it, never reuse"], ["question_embedding", "vector", "", "The question's meaning as 384 numbers"], ["embedding_model", "text", "", "Which AI model made those numbers"]],
+    row: { id: "'5e88…a3d0'", question: "'How do I teach voice modulation?'", details_key: "'curious|25|30|'", served: "3", hidden: "false", question_embedding: "[0.021, -0.087, 0.044, … 384 numbers]" },
+    when: ["Checked first for every new question (same details_key, meaning 0.9 or higher)", "served goes up by one each time it's reused, inside the database so no count is lost", "A new answer is saved here after Claude writes it"] },
+  { name: "uploads", group: "Files", what: "Details of the files teachers attach. The file itself stays on disk in server/uploads/.",
+    cols: [["id", "text", "pk", "The file's unique name"], ["client_id", "text", "", "The browser that uploaded it (only it can open it again)"], ["name", "text", "", "The original file name"], ["kind", "text", "", "pdf, image, docx or text"], ["size", "int", "", "Size in bytes"], ["stored_as", "text", "", "Its file name on disk"], ["pages", "int", "", "Pages, for PDFs"], ["anthropic_file_id", "text", "", "Its copy on Anthropic's Files API, for PDFs"]],
+    row: { id: "'e2b6…77f1'", name: "'lesson-plan.pdf'", kind: "'pdf'", size: "184320", stored_as: "'e2b6…77f1.pdf'", pages: "3" },
+    when: ["Saved when a teacher attaches a file", "Read when the question is sent to Claude, and to download it again"] },
+  { name: "requests", group: "Cost log", what: "One row per request to the assistant with the tokens used: the app's receipt book.",
+    cols: [["id", "bigint", "pk", "1, 2, 3… numbered by the database itself (identity)"], ["created_at", "timestamptz", "", "When it happened"], ["kind", "text", "", "ask, library, follow-up or revise"], ["question", "text", "", "The question"], ["input_tokens / output_tokens", "int", "", "Tokens read and written by Claude: what we pay for"], ["cache_read_tokens", "int", "", "Tokens read cheaply from Claude's cache"], ["entry", "jsonb", "", "The whole record, for anything not in its own column"]],
+    row: { id: "176", kind: "'ask'", question: "'A warm-up game for 25 ten-year-olds?'", input_tokens: "6240", output_tokens: "812", cache_read_tokens: "5100" },
+    when: ["Written after every answer, including free ones from the library and stopped ones", "Read for cost reports (index requests_by_time)"] },
+  { name: "documents", group: "Books", what: "One row per JOD book (PDF): when it was added, its pages, and whether it's in the library or removed.",
+    cols: [["file", "text", "pk", "The PDF's file name"], ["pages", "int", "", "Number of pages"], ["text_pages", "int", "", "Pages with readable text (or good OCR)"], ["added_at", "timestamptz", "", "When it was added on the Documents page"], ["indexed_at", "timestamptz", "", "When it was last read and cut into excerpts"], ["removed_at", "timestamptz", "", "Set while it's in Removed documents"]],
+    row: { file: "'Drama Conventions_Enactive.pdf'", pages: "14", text_pages: "14", added_at: "'2026-12-10 06:45'", removed_at: "null" },
+    when: ["Saved when a book is added, removed, restored or read again", "Read to draw the Documents page"] },
+  { name: "chunks", group: "Books", what: "The book excerpts, about 1,200 characters each: what the search finds and Claude reads.",
+    cols: [["key", "text", "pk", "A fingerprint of book + page + text, so the same excerpt always has the same key"], ["position", "int", "", "Its place in the library's order"], ["source", "text", "", "The book's title, or \"JOD class update · …\""], ["page", "int", "", "The page it came from"], ["kind", "text", "", "book or class-update"], ["text", "text", "", "The excerpt itself"], ["embedding", "vector", "", "Its meaning as 384 numbers"], ["embedding_model", "text", "", "Which AI model made them"]],
+    row: { key: "'9a1f…c2e8'", source: "'Drama Conventions — Enactive'", page: "4", kind: "'book'", text: "'Conscience alley: the class forms two lines…'", embedding: "[0.013, 0.052, -0.031, … 384 numbers]" },
+    when: ["Saved in one transaction when a book is read (npm run ingest or the Documents page)", "Loaded into the server's memory for keyword search", "Searched by meaning with pgvector for every new question"] },
+  { name: "schema_migrations", group: "Bookkeeping", what: "The list of migration recipes that have already run, so none runs twice.",
+    cols: [["name", "text", "pk", "The recipe's file name, e.g. 003_books_and_vectors.sql"], ["applied_at", "timestamptz", "", "When it ran"]],
+    row: { name: "'003_books_and_vectors.sql'", applied_at: "'2026-12-15 10:12'" },
+    when: ["Read every time the server starts", "Written when a new migration runs"] },
+];
+
+/* ---------- the journey of one question ---------- */
+const STEPS = [
+  { t: "The teacher presses Send", d: "The browser sends the question and class details to our server. Nothing is in the database yet.", p: ["browser", "server"], r: [], w: [] },
+  { t: "Is there a saved answer already?", d: "Through db.js, the server asks the answer library for saved answers with the same class details whose meaning is very close (0.9 or higher). If one fits, the teacher gets it instantly and served goes up by one.", p: ["server", "dbjs"], r: ["library_entries"], w: [] },
+  { t: "Find the right pages in JOD's books", d: "No saved answer, so the search looks for the best 5 excerpts: keywords in the server's memory copy, and meaning with pgvector in the chunks table. The two lists are merged.", p: ["server", "dbjs"], r: ["chunks"], w: [], mem: true },
+  { t: "Claude writes the answer", d: "The server sends JOD's teaching approach, the 5 excerpts and the question to Claude. The answer streams back word by word. The database just waits.", p: ["server", "claude"], r: [], w: [] },
+  { t: "Save the answer, three times over", d: "The answer goes into the library for reuse, into the teacher's history (a new conversation row and an answer row), and the cost goes into the receipt book.", p: ["server", "dbjs"], r: [], w: ["library_entries", "threads", "answers", "requests"] },
+  { t: "In the background: a meaning fingerprint", d: "A moment later, the new saved question gets its 384-number embedding, so the next teacher who asks the same thing in other words gets it from the library.", p: ["server", "dbjs"], r: [], w: ["library_entries"] },
+  { t: "Later: the teacher opens their history", d: "The history panel asks for this browser's conversations, newest first. An index makes this instant even with thousands of rows. Tapping one loads its answers.", p: ["browser", "server", "dbjs"], r: ["threads", "answers"], w: [] },
+];
+
+const groups = [...new Set(TABLES.map((t) => t.group))];
+$("#groups").innerHTML = groups
+  .map((g) => `<div class="group"><span>${esc(g)}</span>${TABLES.filter((t) => t.group === g)
+    .map((t) => `<button class="tbl" data-t="${t.name}" title="See the ${t.name} table"><code>${t.name}</code><em></em></button>`).join("")}</div>`)
+  .join("");
+$("#dots").innerHTML = STEPS.map((_, i) => `<button aria-label="Step ${i + 1}" data-i="${i}"></button>`).join("");
+
+let step = 0;
+function show(i) {
+  step = Math.max(0, Math.min(STEPS.length - 1, i));
+  const s = STEPS[step];
+  $("#snum").textContent = step + 1;
+  $("#stitle").textContent = s.t;
+  $("#stext").textContent = s.d;
+  document.querySelectorAll("#pipe div").forEach((el) => el.classList.toggle("on", s.p.includes(el.dataset.p)));
+  document.querySelectorAll(".tbl").forEach((el) => {
+    const w = s.w.includes(el.dataset.t), r = s.r.includes(el.dataset.t);
+    el.classList.toggle("w", w);
+    el.classList.toggle("r", r && !w);
+    el.querySelector("em").textContent = w ? "writes" : r ? "reads" : "";
+  });
+  $("#mem").style.color = s.mem ? "var(--pink)" : "";
+  document.querySelectorAll("#dots button").forEach((b, j) => b.classList.toggle("on", j === step));
+  $("#prev").disabled = step === 0;
+  $("#next").textContent = step === STEPS.length - 1 ? "Start again" : "Next";
+}
+$("#next").addEventListener("click", () => show(step === STEPS.length - 1 ? 0 : step + 1));
+$("#prev").addEventListener("click", () => show(step - 1));
+$("#dots").addEventListener("click", (e) => { if (e.target.dataset.i) show(Number(e.target.dataset.i)); });
+document.querySelectorAll(".tbl").forEach((el) => el.addEventListener("click", () => { pick(el.dataset.t); $("#tables").scrollIntoView(); }));
+show(0);
+
+/* ---------- glossary ---------- */
+const WORDS = [
+  ["Database", "An organised store of data that many programs and people can use at once, safely.", "Our PostgreSQL database holds everything the app remembers."],
+  ["PostgreSQL", "The database program: the careful clerk. Free, reliable, used by huge companies.", "Version 17, running in Docker."],
+  ["Table", "A set of rows that all have the same columns, like one filing cabinet or one sheet.", "threads, answers, chunks…"],
+  ["Row", "One item in a table: one folder in the cabinet.", "One conversation is one row in threads."],
+  ["Column", "One piece of information every row has, with a fixed type.", "question (text), served (number)."],
+  ["Type", "What a column can hold: text, int (whole number), boolean (true/false), timestamptz (date and time), jsonb, vector.", "pinned_at is a timestamptz."],
+  ["Primary key", "The column that names each row uniquely. No two rows can share it.", "threads.id, chunks.key."],
+  ["Foreign key", "A column that points to another table's primary key. The database guards it.", "answers.thread_id points to threads.id."],
+  ["SQL", "The language for asking the database to read or change data.", "SELECT * FROM documents;"],
+  ["Query", "One request written in SQL.", "\"The 10 newest conversations for this browser.\""],
+  ["Index", "A shortcut, like the index at the back of a book, so a search doesn't read every row.", "threads_by_client finds one browser's history instantly."],
+  ["Transaction", "Several changes that happen all together, or not at all.", "Saving a book's 60 excerpts."],
+  ["Schema", "The shape of the database: which tables and columns exist.", "Changed only by migrations."],
+  ["Migration", "A numbered recipe file that changes the schema, run once.", "003_books_and_vectors.sql."],
+  ["JSONB", "A column that holds a small bundle of structured data, which can still be searched.", "details: age, class size, minutes, goal."],
+  ["Vector / embedding", "A list of numbers that captures the meaning of a text.", "Each excerpt has 384 numbers in chunks.embedding."],
+  ["Extension", "An add-on that teaches PostgreSQL new tricks.", "pgvector adds the vector type and meaning search."],
+  ["Connection pool", "A few open connections shared by every request, like shared phone lines.", "db.js keeps up to 10."],
+];
+$("#glossary").innerHTML = WORDS.map(([w, d, e]) => `<div class="card"><h3>${esc(w)}</h3><p>${esc(d)}</p><p class="eg">In our app: ${esc(e)}</p></div>`).join("");
+
+/* ---------- table explorer ---------- */
+$("#tabs").innerHTML = TABLES.map((t) => `<button role="tab" data-t="${t.name}"><code>${t.name}</code></button>`).join("");
+function pick(name) {
+  const t = TABLES.find((x) => x.name === name) || TABLES[0];
+  document.querySelectorAll("#tabs button").forEach((b) => { b.classList.toggle("on", b.dataset.t === t.name); b.setAttribute("aria-selected", b.dataset.t === t.name); });
+  const keyTag = (k) => (k === "pk" ? '<span class="key">primary key</span>' : k === "fk" ? '<span class="key">foreign key</span>' : "");
+  $("#detail").innerHTML = `
+    <div>
+      <h3><code>${esc(t.name)}</code> · ${esc(t.group)}</h3>
+      <p>${esc(t.what)}</p>
+      <table class="stack"><thead><tr><th>Column</th><th>Type</th><th>What it holds</th></tr></thead><tbody>
+      ${t.cols.map(([c, ty, k, d]) => `<tr><td><code>${esc(c)}</code>${keyTag(k)}</td><td><span class="type">${esc(ty)}</span></td><td>${esc(d)}</td></tr>`).join("")}
+      </tbody></table>
+      ${t.note ? `<p class="small" style="margin-top:10px">${esc(t.note)}</p>` : ""}
+    </div>
+    <div>
+      <h3>One example row</h3>
+      <div class="rowcard">${Object.entries(t.row).map(([k, v]) => `<div><span>${esc(k)}</span>: ${esc(v)}</div>`).join("")}</div>
+      <h3 style="margin-top:16px">When the app uses it</h3>
+      <ul class="when">${t.when.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+    </div>`;
+}
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b.dataset.t); });
+pick("threads");
+
+/* ---------- vector demo (2 numbers instead of 384) ---------- */
+const EXCERPTS = [
+  { n: "Conscience alley", a: 20 },
+  { n: "Hot-seating", a: 75 },
+  { n: "Freeze frame", a: 125 },
+  { n: "Voice warm-up", a: 200 },
+  { n: "Mime without words", a: 150 },
+];
+const QUESTIONS = [
+  { q: "Two rows of students calling out reasons for and against", a: 28 },
+  { q: "Kids answer questions while staying in character", a: 68 },
+  { q: "How do I get their voices ready before a show?", a: 192 },
+];
+let qi = 0;
+const rad = (d) => (d * Math.PI) / 180;
+function drawVec() {
+  const cx = 160, cy = 120, R = 92, q = QUESTIONS[qi];
+  const sims = EXCERPTS.map((e) => ({ ...e, s: Math.cos(rad(e.a - q.a)) })).sort((x, y) => y.s - x.s);
+  const best = sims[0].n;
+  const pt = (a, r = R) => [cx + r * Math.cos(rad(a)), cy - r * Math.sin(rad(a))];
+  let svg = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="currentColor" stroke-opacity=".15"/>`;
+  for (const e of EXCERPTS) {
+    const [x, y] = pt(e.a), on = e.n === best;
+    const [lx, ly] = pt(e.a, R + 16);
+    const anchor = Math.cos(rad(e.a)) > 0.3 ? "start" : Math.cos(rad(e.a)) < -0.3 ? "end" : "middle";
+    svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="currentColor" stroke-opacity="${on ? 0.5 : 0.15}"/>`;
+    svg += `<circle cx="${x}" cy="${y}" r="${on ? 7 : 5}" fill="${on ? "var(--pink)" : "currentColor"}" fill-opacity="${on ? 1 : 0.45}"/>`;
+    svg += `<text x="${lx}" y="${ly + 4}" text-anchor="${anchor}" font-size="11.5" font-family="Jost,sans-serif" fill="currentColor" font-weight="${on ? 600 : 400}">${esc(e.n)}</text>`;
+  }
+  const [qx, qy] = pt(q.a, R - 10);
+  svg += `<defs><marker id="qa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--pink)"/></marker></defs>`;
+  svg += `<line x1="${cx}" y1="${cy}" x2="${qx}" y2="${qy}" stroke="var(--pink)" stroke-width="3" marker-end="url(#qa)"/>`;
+  svg += `<text x="${cx}" y="${cy + 18}" text-anchor="middle" font-size="11" font-family="Jost,sans-serif" fill="var(--pink)">the question</text>`;
+  $("#plot").innerHTML = svg;
+  $("#bars").innerHTML = sims
+    .map((e) => { const v = Math.max(0, e.s); return `<div><span>${esc(e.n)}</span><b>${v.toFixed(2)}</b><span class="bar"><i style="width:${(v * 100).toFixed(0)}%"></i></span></div>`; })
+    .join("");
+  document.querySelectorAll("#qs button").forEach((b, j) => b.classList.toggle("on", j === qi));
+}
+$("#qs").innerHTML = QUESTIONS.map((q, i) => `<button data-i="${i}">"${esc(q.q)}"</button>`).join("");
+$("#qs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { qi = Number(b.dataset.i); drawVec(); } });
+drawVec();
+
+/* ---------- commands ---------- */
+const CMDS = [
+  ["Open the database console (in PowerShell, from the project folder)", "npm run db:psql"],
+  ["List every table", "\\dt"],
+  ["See one table's columns", "\\d chunks"],
+  ["How many books and excerpts?", "SELECT (SELECT count(*) FROM documents) AS books, (SELECT count(*) FROM chunks) AS excerpts;"],
+  ["Excerpts per book", "SELECT source, count(*) FROM chunks GROUP BY source ORDER BY count(*) DESC;"],
+  ["The 5 newest conversations", "SELECT left(question, 60), created_at FROM threads ORDER BY created_at DESC LIMIT 5;"],
+  ["The most reused saved answers", "SELECT left(question, 60), served FROM library_entries ORDER BY served DESC LIMIT 5;"],
+  ["Total tokens used", "SELECT sum(input_tokens) AS read, sum(output_tokens) AS written FROM requests;"],
+  ["Which migrations have run?", "SELECT * FROM schema_migrations;"],
+];
+$("#cmds").innerHTML = CMDS.map(([d, c], i) => `<div class="card"><div class="top"><span>${esc(d)}</span><button class="copy" data-i="${i}">Copy</button></div><pre><code>${esc(c)}</code></pre></div>`).join("");
+$("#cmds").addEventListener("click", async (e) => {
+  const b = e.target.closest(".copy");
+  if (!b) return;
+  try { await navigator.clipboard.writeText(CMDS[b.dataset.i][1]); b.textContent = "Copied"; }
+  catch { b.textContent = "Select and copy"; }
+  setTimeout(() => (b.textContent = "Copy"), 1600);
+});
+
+/* ---------- FAQ ---------- */
+const FAQ = [
+  ["Why PostgreSQL and not just JSON files?", "Files get rewritten in full on every save, and two saves at once can wipe each other out. PostgreSQL changes only the rows involved, lets many people save at the same moment, and finds things with indexes instead of reading everything."],
+  ["What happens if the server crashes in the middle of a save?", "Multi-step saves are transactions: either all of the change is saved or none of it. The database also writes a journal before changing data, so after a crash it comes back in a consistent state."],
+  ["Is the book content still in files?", "The text of the books (1,225 excerpts), the list of books and the AI search index are all in the database. Only the PDF files themselves and teachers' attachments are on disk, which is normal: databases hold the details, and big files sit beside them."],
+  ["How much can it hold?", "Far more than we need. PostgreSQL handles millions of rows comfortably. Meaning search is exact for now, which is fast at our size; a vector index (HNSW) can be added if the library passes about 100,000 excerpts."],
+  ["Can other people on the network reach it?", "No. It only accepts connections from this computer (127.0.0.1), and its password is in .env, which is never put in git."],
+  ["What would change for real teacher accounts?", "Add a users table with logins, and link each conversation to its teacher instead of to a browser cookie. The rest of the design stays the same."],
+  ["What's still missing before going live?", "Automatic backups (pg_dump or a hosted database with daily backups), real teacher logins, and hosting the PDFs and uploads somewhere that survives a redeploy."],
+];
+$("#faq").innerHTML = FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("");
+
+/* ---------- quiz ---------- */
+const QUIZ = [
+  { q: "In the threads table, what is one row?", o: ["One teacher account", "One conversation", "One word of an answer"], a: 1, why: "Each row in threads is one conversation: its first question, class details, title and pin." },
+  { q: "Why does the app write $1 instead of putting the teacher's text straight into the SQL?", o: ["It's faster to type", "So a teacher's text can never be run as SQL (SQL injection)", "PostgreSQL can't read text"], a: 1, why: "Parameters keep data and commands apart: whatever the teacher types is only ever treated as a value." },
+  { q: "A book's 60 excerpts are being saved and the power goes off half way. What's in the database afterwards?", o: ["30 new and 30 old excerpts", "Nothing: the whole table is gone", "The old version, untouched"], a: 2, why: "The save is a transaction. It never committed, so PostgreSQL rolls it back and the old version stays." },
+  { q: "You need a new column on the answers table. What do you do?", o: ["Edit 001_initial.sql", "Add a new file, 004_….sql, in server/migrations", "Change it by hand in the console"], a: 1, why: "Never edit a migration that has run. A new numbered file brings every copy of the database to the same shape." },
+  { q: "What does chunks.embedding hold?", o: ["The excerpt's meaning as 384 numbers", "A picture of the page", "The page number"], a: 0, why: "An embedding turns meaning into numbers, so excerpts about the same idea are close together, even with different words." },
+  { q: "Which command would delete every saved row?", o: ["npm run db:down", "docker compose down -v", "npm run migrate"], a: 1, why: "-v deletes the Docker volume where the rows live. db:down only stops the container; the data stays." },
+];
+let answered = 0, right = 0;
+function renderQuiz() {
+  answered = 0; right = 0;
+  $("#quizBox").innerHTML = QUIZ.map((x, i) => `<div class="q" data-i="${i}"><h3>${i + 1}. ${esc(x.q)}</h3><div class="opts">${x.o.map((o, j) => `<button data-j="${j}">${esc(o)}</button>`).join("")}</div><p class="why"></p></div>`).join("");
+  $("#score").textContent = "";
+}
+$("#quizBox").addEventListener("click", (e) => {
+  const b = e.target.closest(".opts button"); if (!b) return;
+  const box = b.closest(".q"); if (box.classList.contains("done")) return;
+  const x = QUIZ[box.dataset.i], j = Number(b.dataset.j);
+  box.classList.add("done");
+  box.querySelectorAll(".opts button")[x.a].classList.add("right");
+  if (j !== x.a) b.classList.add("wrong"); else right++;
+  answered++;
+  box.querySelector(".why").textContent = (j === x.a ? "Right. " : "Not quite. ") + x.why;
+  if (answered === QUIZ.length) $("#score").textContent = `You got ${right} of ${QUIZ.length}.` + (right === QUIZ.length ? " You're ready to explain it to anyone." : " Read the explanations above and try again.");
+});
+$("#again").addEventListener("click", renderQuiz);
+renderQuiz();
+}
+</script>
+</body>
+</html>

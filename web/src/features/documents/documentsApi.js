@@ -1,5 +1,4 @@
 import { baseApi } from "@/api/baseApi";
-import { API_BASE_URL } from "@/config/env";
 import { API_PATHS } from "@/constants/api";
 
 const LIST = [{ type: "Documents", id: "LIST" }];
@@ -10,7 +9,7 @@ const docUrl = (file, action = "") => `${API_PATHS.DOCUMENTS}/${encodeURICompone
  * own PDF viewer loads it). `removed`: a book from the removed list.
  */
 export const documentFileUrl = (file, { removed = false } = {}) =>
-  `${API_BASE_URL}${API_PATHS.DOCUMENTS}${removed ? "/removed" : ""}/${encodeURIComponent(file)}/file`;
+  `${API_PATHS.DOCUMENTS}${removed ? "/removed" : ""}/${encodeURIComponent(file)}/file`;
 
 // Document management: the books the assistant searches (server/src/documents.js).
 // Every change refreshes the list. Adding returns at once; the server indexes the book in the

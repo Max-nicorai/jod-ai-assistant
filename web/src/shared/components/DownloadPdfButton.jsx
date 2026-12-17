@@ -1,13 +1,12 @@
 import { FileDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { API_BASE_URL } from "@/config/env";
 import { API_PATHS } from "@/constants/api";
 
 // GET /api/history/:id/answers/:answerId/pdf sends the answer as a PDF, only to the browser that
 // asked it (the cookie travels with the link, as for attached files). The server builds the PDF from
 // the saved answer, so it includes any part the teacher changed.
 const pdfUrl = (threadId, answerId) =>
-  `${API_BASE_URL}${API_PATHS.HISTORY}/${encodeURIComponent(threadId)}/answers/${encodeURIComponent(answerId)}/pdf`;
+  `${API_PATHS.HISTORY}/${encodeURIComponent(threadId)}/answers/${encodeURIComponent(answerId)}/pdf`;
 
 /**
  * "Download PDF" for one saved answer: a printable copy in the Joy of Drama look (question, class

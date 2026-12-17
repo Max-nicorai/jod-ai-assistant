@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
 import { useDeleteFileMutation, useUploadFileMutation } from "../assistantApi";
 import { ATTACH } from "../constants";
@@ -13,6 +13,7 @@ const extOf = (name) => (name.match(/\.[^.]+$/)?.[0] || "").toLowerCase();
  */
 export function useAttachments() {
   const [items, setItems] = useState([]);
+  const uploads = useRef(new Map()); // key → its upload (a promise of the saved file), to delete it when removed
   const [uploadFile] = useUploadFileMutation();
   const [deleteFile] = useDeleteFileMutation();
 
@@ -43,8 +44,9 @@ export function useAttachments() {
 
       // Upload each valid file. (Done here, not inside setItems: React may run that function twice.)
       for (const it of added.filter((a) => a.status === "uploading")) {
-        uploadFile(it.file)
-          .unwrap()
+        const upload = uploadFile(it.file).unwrap();
+        uploads.current.set(it.key, upload);
+        upload
           .then((saved) =>
             update(it.key, { status: "ready", id: saved.id, kind: saved.kind, pages: saved.pages, file: undefined })
           )
@@ -58,11 +60,16 @@ export function useAttachments() {
 
   const remove = useCallback(
     (key) => {
-      const it = items.find((x) => x.key === key);
-      if (it?.id) deleteFile(it.id); // tidy up the server copy; a failure here doesn't matter
       setItems((prev) => prev.filter((x) => x.key !== key));
+      // Tidy up the server copy. A file that's still uploading has no id yet, so it's deleted once it has
+      // arrived. A failure (of the upload or of this) doesn't matter.
+      uploads.current
+        .get(key)
+        ?.then((saved) => deleteFile(saved.id))
+        .catch(() => {});
+      uploads.current.delete(key);
     },
-    [items, deleteFile]
+    [deleteFile]
   );
 
   // After a question is sent, the chips are cleared (the files stay on the server with that answer).

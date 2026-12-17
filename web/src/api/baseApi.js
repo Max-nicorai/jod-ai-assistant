@@ -1,14 +1,10 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
-import { API_BASE_URL } from "@/config/env";
 import { REQUEST_TIMEOUT_MS } from "@/constants/api";
 import { isEnvelopeFailure } from "./responseAdapter";
 
 // Login uses an httpOnly session cookie set by the server (see server/src/auth.js): the browser sends
 // it with every request, so there's no token to store or refresh here.
-const fetchQuery = fetchBaseQuery({
-  baseUrl: API_BASE_URL,
-  timeout: REQUEST_TIMEOUT_MS,
-});
+const fetchQuery = fetchBaseQuery({ timeout: REQUEST_TIMEOUT_MS });
 
 /** fetchBaseQuery + turns 2xx `{ success: false }` envelopes into errors (one error shape everywhere). */
 const baseQueryWithEnvelope = async (args, api, extraOptions) => {

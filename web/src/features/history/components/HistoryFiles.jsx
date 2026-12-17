@@ -1,11 +1,10 @@
 import { ExternalLink, FileText, Image as ImageIcon } from "lucide-react";
 import { useId } from "react";
-import { API_BASE_URL } from "@/config/env";
 import { API_PATHS } from "@/constants/api";
 import { formatSize } from "@/utils/formatSize";
 
 // GET /api/files/:id sends the file only to the browser that uploaded it (the cookie travels with the link).
-const fileUrl = (id) => `${API_BASE_URL}${API_PATHS.FILES}/${encodeURIComponent(id)}`;
+const fileUrl = (id) => `${API_PATHS.FILES}/${encodeURIComponent(id)}`;
 
 /**
  * The files a teacher attached to a question (or a follow-up), shown under its bubble (right-aligned).

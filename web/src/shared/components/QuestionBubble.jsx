@@ -1,9 +1,8 @@
-import { Message } from "@/components/ui/message";
+import { Message } from "@/components/Message";
 
 /**
- * A teacher's question shown as a chat bubble on the right (prompt-kit Message), with optional
+ * A teacher's question shown as a chat bubble on the right, with optional
  * small print under it (`meta`: class details, attached files). Used on the Ask page and in the history.
- * (Not prompt-kit's MessageContent: it imports prompt-kit's Markdown + shiki, ~125 KB we don't need.)
  */
 export default function QuestionBubble({ children, meta }) {
   return (

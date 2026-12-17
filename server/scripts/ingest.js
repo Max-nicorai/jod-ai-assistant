@@ -1,8 +1,8 @@
 // STEP 1 of the pipeline: turn ALL the PDFs in /sources into searchable text chunks, from scratch.
 //
 // Run with:  npm run ingest
-// Output:    data/chunks.json  (an array of { id, key, source, page, text })
-//            data/vectors/     (an embedding per chunk and per saved question: LanceDB, see src/vectorstore.js)
+// Output:    the database table "chunks" (one row per excerpt: key, source, page, text), replacing the old ones
+//            and an embedding per new chunk and per saved question (pgvector, see src/vectorstore.js)
 //
 // (To add or remove ONE book while the app runs, use the Documents page instead: it uses the
 //  same code, in src/knowledge.js and src/documents.js.)
@@ -15,18 +15,18 @@
 //   3. Add JOD's class updates (data/class-updates.json, made by `npm run class-updates`)
 //      as extra chunks, tagged with their JOD level. Turn them off with
 //      INCLUDE_CLASS_UPDATES=false in .env.
-//   4. Embed every chunk that has no vector yet (and drop the vectors of chunks that are gone), and
-//      every saved question in the answer library. Unchanged chunks are never embedded twice.
+//   4. Save them all in one go (chunks that are gone are deleted, with their vectors), then embed every
+//      chunk that has no vector yet and every saved question in the answer library. Unchanged chunks
+//      keep their vectors: they're never embedded twice.
 // Books taken out on the Documents page are in sources/removed/ and are skipped.
 
 import fs from "node:fs";
 import {
-  CHUNKS_FILE,
   CLASS_UPDATES_FILE,
   SOURCES_DIR,
   chunkPages,
   extractPages,
-  saveChunks,
+  replaceAllChunks,
   splitIntoChunks,
   titleFromFile,
 } from "../src/knowledge.js";
@@ -70,13 +70,13 @@ async function main() {
     console.log("JOD class updates: switched off (INCLUDE_CLASS_UPDATES=false)");
   }
 
-  const saved = saveChunks(allChunks);
-  console.log(`\nSaved ${saved.length} chunks to ${CHUNKS_FILE}.`);
+  const saved = await replaceAllChunks(allChunks);
+  console.log(`\nSaved ${saved} chunks to the database.`);
 
   console.log("Embedding new chunks (the first run downloads the model)…");
-  const books = await syncChunkVectors(saved);
+  const books = await syncChunkVectors();
   const questions = await syncQuestionEmbeddings();
-  console.log(`Vectors: ${books.total} excerpts (${books.added} new, ${books.removed} removed), ${questions.total} saved questions.`);
+  console.log(`Vectors: ${books.total} excerpts (${books.added} new), ${questions.total} saved questions.`);
   console.log("Restart the server so the search uses them.");
   await closeDb();
 }

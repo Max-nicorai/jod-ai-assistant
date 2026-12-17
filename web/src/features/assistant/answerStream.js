@@ -1,4 +1,3 @@
-import { API_BASE_URL } from "@/config/env";
 
 // STREAMED ANSWERS (approved exception to "RTK Query only", see CLAUDE.md).
 //
@@ -62,7 +61,7 @@ export async function streamAnswer(path, body, { onText, onStep, signal } = {}) 
   let response;
   try {
     resetSilence();
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(body),

@@ -14,8 +14,8 @@
 // Storage: PostgreSQL (db.js), table library_entries (migrations/001_initial.sql). Counters (served,
 // 👍/👎) are changed in the database itself, so two teachers at once never overwrite each other.
 //
-// "Close to one already answered" is decided by MEANING: every saved question has an embedding in the
-// vector database (vectorstore.js, table "questions"), and a new question matches a saved one when their
+// "Close to one already answered" is decided by MEANING: every saved question has an embedding (column
+// question_embedding, see vectorstore.js), and a new question matches a saved one when their
 // cosine similarity is at least MATCH_THRESHOLD (0.9). Measured with bge-small on real library questions:
 //   same request, other words   "Where should I begin when teaching voice modulation?"   0.965  ✓
 //                               "I have to teach dance. Where do I start?" (vs dancing)  0.953  ✓
@@ -67,8 +67,12 @@ const toEntry = (r) => ({
   hidden: r.hidden,
 });
 
+// Every column except the question's vector (long, and only the database compares it).
+const COLUMNS = `id, question, details, details_key, answer, sources, model, origin, files,
+                 served, up, down, comments, hidden, created_at`;
+
 const load = async (where = "", params = []) =>
-  (await query(`SELECT * FROM library_entries ${where} ORDER BY created_at`, params)).map(toEntry);
+  (await query(`SELECT ${COLUMNS} FROM library_entries ${where} ORDER BY created_at`, params)).map(toEntry);
 
 // Two answers are only interchangeable if they were made for the same class details.
 export function detailsKey(details = {}) {
@@ -126,13 +130,12 @@ export async function findMatches(question, details, excludeIds = []) {
 // Embed a saved question in the background (a failure only means it's matched by key words for now).
 function embedEntry(entry) {
   embedQuestion(entry.question)
-    .then((vector) => upsertQuestion(entry.id, entry.key, vector))
+    .then((vector) => upsertQuestion(entry.id, vector))
     .catch((err) => console.warn(`Library: couldn't embed question ${entry.id} (${err.message})`));
 }
 
 /** Give every saved question a vector (answers saved before embeddings, or after a model change). */
-export const syncQuestionEmbeddings = async () =>
-  syncQuestionVectors((await load()).map(({ id, question, key }) => ({ id, question, key })));
+export const syncQuestionEmbeddings = () => syncQuestionVectors();
 
 /** Save a newly generated answer. `origin` is "teacher" (real question) or "seed" (pre-generated). */
 export async function addEntry({ question, details, answer, sources, model, origin, files = [] }) {
@@ -189,7 +192,7 @@ export async function saveEntry(e) {
 // One UPDATE … RETURNING: the change happens in the database, so counters never lose a count.
 async function update(id, set, params = []) {
   if (typeof id !== "string") return null;
-  const [row] = await query(`UPDATE library_entries SET ${set} WHERE id = $1 RETURNING *`, [id, ...params]);
+  const [row] = await query(`UPDATE library_entries SET ${set} WHERE id = $1 RETURNING ${COLUMNS}`, [id, ...params]);
   return row ? toEntry(row) : null;
 }
 

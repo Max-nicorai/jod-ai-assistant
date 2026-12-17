@@ -1,7 +1,7 @@
 import { SquarePen } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ROUTES } from "@/constants/routes";
-import { forgetChat } from "@/shared/currentChat";
+import { useNewQuestion } from "@/shared/hooks/use-new-question";
 import UserMenu from "./UserMenu";
 
 // Top bar, 60px, fixed.
@@ -11,11 +11,7 @@ import UserMenu from "./UserMenu";
 //   "New question" on the right. Plain icons, a hairline border instead of the shadow.
 // `start`: the ☰ menu (MobileMenu, see Layout).
 export default function Header({ start = null }) {
-  const navigate = useNavigate();
-  const startNew = () => {
-    forgetChat(); // same as "New question" in the history panel
-    navigate(ROUTES.HOME, { state: { fresh: Date.now() } });
-  };
+  const startNew = useNewQuestion();
 
   return (
     <header className="fixed inset-x-0 top-0 z-40 flex h-[60px] items-center gap-3 border-b border-[#eceef1] bg-white px-2 md:border-0 md:px-5 md:shadow-[0_2px_5px_rgba(0,0,0,0.1)]">

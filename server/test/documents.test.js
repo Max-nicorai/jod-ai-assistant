@@ -1,6 +1,6 @@
 // Tests for document management (add, remove, restore, re-index) and the chunking it uses.
-// Everything runs in a temporary folder with a small PDF made on the fly: the real library
-// (sources/, data/chunks.json) is never touched. No API key needed.
+// Everything runs in a temporary folder with a small PDF made on the fly, and an in-memory database
+// (PGlite): the real library (sources/ and the database) is never touched. No API key needed.
 // Run with:  npm test
 
 import { test, after } from "node:test";
@@ -14,22 +14,22 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jod-docs-"));
 const SOURCES = path.join(TMP, "sources");
 fs.mkdirSync(SOURCES);
 process.env.SOURCES_DIR = SOURCES;
-process.env.CHUNKS_FILE = path.join(TMP, "chunks.json");
-process.env.DOCUMENTS_FILE = path.join(TMP, "documents.json");
-process.env.VECTORS_DIR = path.join(TMP, "vectors");
+process.env.DATABASE_URL = "pglite:memory"; // a real PostgreSQL (with pgvector) inside the test process
 process.env.EMBED_PROVIDER = "fake"; // offline word-count vectors instead of the real model
-
-// The library starts with one book that was added earlier (by `npm run ingest`).
-const EXISTING = { id: 0, source: "Existing Book", page: 1, text: "Tableau and still image work for a class of thirty. ".repeat(4) };
-fs.writeFileSync(process.env.CHUNKS_FILE, JSON.stringify([EXISTING]));
 
 const knowledge = await import("../src/knowledge.js");
 const docs = await import("../src/documents.js");
 const { retrieve, getChunks } = await import("../src/retrieve.js");
 const vectors = await import("../src/vectorstore.js");
+const { closeDb } = await import("../src/db.js");
+
+// The library starts with one book that was added earlier (by `npm run ingest`).
+const EXISTING = { source: "Existing Book", page: 1, text: "Tableau and still image work for a class of thirty. ".repeat(4) };
+await knowledge.replaceAllChunks([EXISTING]);
 
 after(async () => {
-  await docs.whenIdle(); // let background vector updates finish before deleting their folder
+  await docs.whenIdle(); // let background vector updates finish first
+  await closeDb();
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
@@ -84,6 +84,75 @@ test("scanned pages use their saved OCR text, but not gibberish read from pictur
   fs.rmSync(path.join(SOURCES, "ocr"), { recursive: true });
 });
 
+// A stand-in for OCR: "reads" a page at once. `onRead(pageNumber)` runs before each page.
+function fakeOcr(t, onRead = () => {}) {
+  const read = [];
+  t.mock.method(knowledge.ocrReader, "start", async () => ({
+    async read(pdf, page) {
+      await onRead(page);
+      read.push(page);
+      return { page, text: `Scanned page ${page}: the class builds a tableau and then brings the picture to life, slowly.`, confidence: 90 };
+    },
+    async stop() {},
+  }));
+  return read; // the pages that were really read
+}
+const savedOcrPages = (dir, name) => {
+  const file = path.join(dir, `${name}.json`);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).pages.map((p) => p.page) : [];
+};
+const pagesTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+test("OCR text is saved every 10 pages, so a restart carries on instead of starting over", async (t) => {
+  fs.writeFileSync(path.join(SOURCES, "Long Scan.pdf"), makePdf(Array(25).fill("")));
+  // What's on disk if the server is stopped while it reads page 24 (nothing after that point would run).
+  let onDisk = '{"pages":[]}';
+  fakeOcr(t, (page) => {
+    const file = path.join(SOURCES, "ocr", "Long Scan.json");
+    if (page === 24 && fs.existsSync(file)) onDisk = fs.readFileSync(file, "utf8");
+  });
+  await knowledge.extractPages("Long Scan.pdf", { ocrMissing: true });
+  assert.deepEqual(JSON.parse(onDisk).pages.map((p) => p.page), pagesTo(20));
+  assert.deepEqual(savedOcrPages(path.join(SOURCES, "ocr"), "Long Scan"), pagesTo(25), "the last few are saved at the end");
+
+  // Start again from that moment: only the pages that weren't saved are read.
+  fs.writeFileSync(path.join(SOURCES, "ocr", "Long Scan.json"), onDisk);
+  t.mock.restoreAll();
+  const read = fakeOcr(t);
+  const pages = await knowledge.extractPages("Long Scan.pdf", { ocrMissing: true });
+  assert.deepEqual(read, [21, 22, 23, 24, 25]);
+  assert.equal(pages.length, 25);
+  assert.ok(pages.every((p) => p.text.startsWith(`Scanned page ${p.page}:`)));
+  assert.deepEqual(savedOcrPages(path.join(SOURCES, "ocr"), "Long Scan"), pagesTo(25));
+  assert.deepEqual(fs.readdirSync(path.join(SOURCES, "ocr")).filter((f) => f.endsWith(".tmp")), []);
+
+  fs.rmSync(path.join(SOURCES, "Long Scan.pdf"));
+  fs.rmSync(path.join(SOURCES, "ocr"), { recursive: true });
+});
+
+test("a scanned book removed while it's being read keeps all its OCR text for when it's restored", async (t) => {
+  let removed;
+  const first = fakeOcr(t, (page) => {
+    if (page === 15) removed = docs.removeDocument("Half Read.pdf"); // pages 1-10 are on disk, 11-14 only in memory
+  });
+  await docs.addDocument(upload("Half Read.pdf", makePdf(Array(25).fill(""))));
+  await docs.whenIdle();
+  await removed;
+  assert.deepEqual(first, pagesTo(15), "it stopped");
+  assert.deepEqual(savedOcrPages(path.join(SOURCES, "ocr"), "Half Read"), [], "nothing is left behind in the library");
+  assert.deepEqual(savedOcrPages(path.join(SOURCES, "removed", "ocr"), "Half Read"), pagesTo(15));
+
+  t.mock.restoreAll();
+  const second = fakeOcr(t);
+  await docs.restoreDocument("Half Read.pdf");
+  await docs.whenIdle();
+  assert.deepEqual(second, pagesTo(25).slice(15), "only the pages that weren't read yet");
+
+  await docs.removeDocument("Half Read.pdf");
+  await docs.deleteRemovedDocument("Half Read.pdf");
+  await docs.whenIdle();
+});
+
 test("safeFileName keeps normal names and refuses dangerous ones", () => {
   assert.equal(docs.safeFileName("Mask Work.pdf"), "Mask Work.pdf");
   assert.equal(docs.safeFileName("../../.env"), "env"); // slashes and leading dots removed
@@ -110,11 +179,18 @@ test("adding a PDF indexes it in the background and makes it searchable", async 
   assert.equal(doc.pages, 2);
   assert.equal(doc.chunks, 2);
   assert.equal(totalChunks, 3);
-  assert.equal((await vectors.stats()).chunks, 3, "every excerpt is in the vector database");
+  assert.equal((await vectors.stats()).chunks, 3, "every excerpt has its vector");
 
-  // Saved to disk with ids 0, 1, 2 — and the book that was there before is untouched.
-  const saved = JSON.parse(fs.readFileSync(process.env.CHUNKS_FILE, "utf8"));
-  assert.deepEqual(saved.map((c) => c.id), [0, 1, 2]);
+  // Saved in the database after the book that was there before, which is untouched.
+  const saved = await knowledge.readChunks();
+  assert.deepEqual(
+    saved.map((c) => [c.id, c.source]),
+    [
+      [0, "Existing Book"],
+      [1, "Mask Work — Zorbling"],
+      [2, "Mask Work — Zorbling"],
+    ]
+  );
   assert.equal(saved[0].text, EXISTING.text);
 });
 
@@ -135,7 +211,7 @@ test("files that aren't real PDFs are refused", async () => {
 });
 
 test("removing a book takes it out of the search but keeps the file", async () => {
-  const result = docs.removeDocument("Mask Work_Zorbling.pdf");
+  const result = await docs.removeDocument("Mask Work_Zorbling.pdf");
   assert.equal(result.removedChunks, 2);
   assert.equal(result.totalChunks, 1);
 
@@ -160,7 +236,7 @@ test("removing a book takes it out of the search but keeps the file", async () =
 });
 
 test("restoring a removed book makes it searchable again", async () => {
-  const result = docs.restoreDocument("Mask Work_Zorbling.pdf");
+  const result = await docs.restoreDocument("Mask Work_Zorbling.pdf");
   assert.equal(result.status, "queued");
   await docs.whenIdle();
   assert.ok(sourcesOf(await retrieve("zorbling mask")).includes("Mask Work — Zorbling"));
@@ -168,7 +244,7 @@ test("restoring a removed book makes it searchable again", async () => {
 });
 
 test("re-indexing reads a book again without duplicating its excerpts", async () => {
-  docs.reindexDocument("Mask Work_Zorbling.pdf");
+  await docs.reindexDocument("Mask Work_Zorbling.pdf");
   await docs.whenIdle();
   assert.equal(getChunks().filter((c) => c.source === "Mask Work — Zorbling").length, 2);
 });
@@ -180,22 +256,31 @@ test("a book's PDF can be found to read it, in the library or among the removed 
   assert.throws(() => docs.documentFile("Mask Work_Zorbling.pdf", { removed: true }), (err) => err.status === 404);
 });
 
-test("names outside the library folder are never reached", () => {
-  for (const name of ["../chunks.json", "..\\documents.json", "removed/Mask Work_Zorbling.pdf", "missing.pdf"]) {
-    assert.throws(() => docs.removeDocument(name), (err) => err.status === 404, name);
-    assert.throws(() => docs.reindexDocument(name), (err) => err.status === 404, name);
+test("names outside the library folder are never reached", async () => {
+  for (const name of ["../.env", "..\\package.json", "removed/Mask Work_Zorbling.pdf", "missing.pdf"]) {
+    await assert.rejects(docs.removeDocument(name), (err) => err.status === 404, name);
+    await assert.rejects(docs.reindexDocument(name), (err) => err.status === 404, name);
     assert.throws(() => docs.documentFile(name), (err) => err.status === 404, name);
     assert.throws(() => docs.documentFile(name, { removed: true }), (err) => err.status === 404, name);
   }
-  assert.ok(fs.existsSync(process.env.CHUNKS_FILE));
+  assert.equal(getChunks().length, 3, "nothing was changed");
 });
 
 test("a removed book can be deleted for good", async () => {
-  docs.removeDocument("Mask Work_Zorbling.pdf");
+  await docs.removeDocument("Mask Work_Zorbling.pdf");
   assert.ok(docs.documentFile("Mask Work_Zorbling.pdf", { removed: true }).path.includes("removed"), "still readable");
-  docs.deleteRemovedDocument("Mask Work_Zorbling.pdf");
+  await docs.deleteRemovedDocument("Mask Work_Zorbling.pdf");
   assert.ok(!fs.existsSync(path.join(SOURCES, "removed", "Mask Work_Zorbling.pdf")));
   const { documents, removed } = await docs.listDocuments();
   assert.equal(documents.length + removed.length, 0);
-  assert.throws(() => docs.restoreDocument("Mask Work_Zorbling.pdf"), (err) => err.status === 404);
+  await assert.rejects(docs.restoreDocument("Mask Work_Zorbling.pdf"), (err) => err.status === 404);
+});
+
+test("a book removed while it waits to be saved never comes back", async () => {
+  // Remove it the moment it's queued: the reading may finish, but its excerpts must not be saved.
+  await docs.addDocument(upload("Quick Removal.pdf", makePdf([PAGE_1])));
+  await docs.removeDocument("Quick Removal.pdf");
+  await docs.whenIdle();
+  assert.ok(getChunks().every((c) => c.source !== "Quick Removal"));
+  assert.equal((await knowledge.readChunks()).filter((c) => c.source === "Quick Removal").length, 0);
 });

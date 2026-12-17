@@ -215,10 +215,16 @@ export async function ask(
 
   // 4. Save on-topic answers to the library so it grows from real questions.
   //    (Answers built on attached files are saved for review and feedback, but never reused.)
+  //    A failed save must never lose the answer, which is written and paid for: it's only missing from the
+  //    library then (id = null).
   const attached = files.map((f) => ({ id: f.id, name: f.name, kind: f.kind }));
   let id = null;
   if (!offTopic) {
-    id = (await addEntry({ question, details, answer, sources, model: response.model, origin, files: attached })).id;
+    try {
+      id = (await addEntry({ question, details, answer, sources, model: response.model, origin, files: attached })).id;
+    } catch (err) {
+      console.error(`Library: couldn't save the answer to "${question.slice(0, 80)}" (${err.message})`);
+    }
   }
   log({
     question,

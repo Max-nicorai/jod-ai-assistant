@@ -27,6 +27,9 @@ export function forgetChat() {
   sessionStore.remove(STORAGE_KEYS.CURRENT_CHAT);
 }
 
+/** Options for navigate(ROUTES.HOME, …) that make the Ask page start over, even when it's already open (see AppRoutes). */
+export const freshPage = () => ({ state: { fresh: Date.now() } });
+
 /** Make a past question the Ask page's conversation (then open the Ask page), to carry on with it. */
 export function continueChat(threadId) {
   if (threadId === rememberedChat()) return; // already open there (maybe with an answer still being written)

@@ -4,13 +4,8 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
-const VECTORS = fs.mkdtempSync(path.join(os.tmpdir(), "jod-lib-vectors-"));
-process.env.DATABASE_URL = "pglite:memory"; // a real PostgreSQL inside the test process: no Docker needed
-process.env.VECTORS_DIR = VECTORS;
+process.env.DATABASE_URL = "pglite:memory"; // a real PostgreSQL (with pgvector) inside the test process: no Docker needed
 process.env.EMBED_PROVIDER = "fake";
 process.env.MATCH_THRESHOLD = "0.8"; // the fake embedder's cosine is a share of key words, not real meaning
 const lib = await import("../src/library.js");
@@ -18,10 +13,7 @@ const vectors = await import("../src/vectorstore.js");
 
 const { closeDb } = await import("../src/db.js");
 
-after(async () => {
-  await closeDb();
-  fs.rmSync(VECTORS, { recursive: true, force: true });
-});
+after(() => closeDb());
 
 const facial = "I need a quick activity based drama session plan focusing on facial expression.";
 const curious = { age: "curious", classSize: "25", minutes: "30" };
@@ -80,22 +72,24 @@ test("an answer removed by JOD is no longer served, and can be restored", async 
   assert.equal((await lib.findMatches(q, {}))[0].id, e.id);
 });
 
-test("an answer saved a moment ago (not embedded yet) is still found by key words", async () => {
+test("an answer whose question isn't embedded yet is still found by key words", async () => {
   const q = "How do I run a Mantle of the Expert session?";
-  const e = await lib.addEntry({ question: q, details: { age: "wonders" }, answer: "x", sources: [], model: "test", origin: "teacher" });
+  // saveEntry stores it without a vector (like an answer saved a moment ago, or before embeddings existed).
+  const e = { id: "not-embedded-yet", question: q, details: { age: "wonders" }, answer: "x", sources: [], model: "test", origin: "teacher" };
+  await lib.saveEntry(e);
   const [match] = await lib.findMatches(q, { age: "wonders" });
   assert.equal(match.id, e.id);
   assert.equal(match.matchedBy, "words");
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  await vectors.whenWritten();
 });
 
-test("questions saved before embeddings existed get vectors on sync", async () => {
+test("questions without a vector get one on sync", async () => {
   const before = (await vectors.stats()).questions;
   const result = await lib.syncQuestionEmbeddings();
-  assert.equal(result.added, 0, "everything saved through addEntry is embedded already");
-  assert.equal(result.total, before);
-  assert.equal(before, (await lib.allEntries()).length);
+  assert.equal(result.added, 1, "only the one saved without a vector");
+  assert.equal(result.total, before + 1);
+  assert.equal(result.total, (await lib.allEntries()).length, "now every saved question has one");
+  const [match] = await lib.findMatches("How do I run a Mantle of the Expert session?", { age: "wonders" });
+  assert.equal(match.matchedBy, "meaning");
 });
 
 test("served count goes up each time an answer is reused", async () => {

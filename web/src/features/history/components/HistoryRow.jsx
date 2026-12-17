@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ROUTES, historyItemPath } from "@/constants/routes";
 import { cn } from "@/lib/utils";
-import { forgetChat, rememberedChat } from "@/shared/currentChat";
+import { forgetChat, freshPage, rememberedChat } from "@/shared/currentChat";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
 import { displayName } from "../format";
 import { useDeleteHistoryItemMutation, useUpdateHistoryItemMutation } from "../historyApi";
@@ -77,7 +77,7 @@ export default function HistoryRow({ item }) {
       await deleteItem(item.id).unwrap();
       toast.success("Deleted from your history");
       if (isCurrent) forgetChat(); // the Ask page's conversation is gone: it starts over
-      if (isOpen) navigate(ROUTES.HOME, isCurrent ? { state: { fresh: Date.now() } } : undefined);
+      if (isOpen) navigate(ROUTES.HOME, isCurrent ? freshPage() : undefined);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Couldn't delete it."));
       backToView();
@@ -93,6 +93,7 @@ export default function HistoryRow({ item }) {
       <div
         role="group"
         aria-label="Confirm delete"
+        data-closes-on-esc // so Esc here doesn't also stop an answer being written
         onKeyDown={(e) => e.key === "Escape" && !isDeleting && backToView()}
         className="rounded-md bg-[#f2f2f2] px-3 py-2"
       >
@@ -205,6 +206,7 @@ function RenameBox({ name, question, onSave, onCancel }) {
     >
       <input
         value={text}
+        data-closes-on-esc // so Esc here doesn't also stop an answer being written
         onChange={(e) => setText(e.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={(e) => {

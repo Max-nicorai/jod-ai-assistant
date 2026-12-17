@@ -2,22 +2,18 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getApiErrorMessage } from "@/utils/getApiErrorMessage";
-import { getSafeRedirect } from "@/utils/getSafeRedirect";
 import { useLoginMutation } from "../authApi";
 import { LOGIN_DEFAULTS, loginSchema } from "../schemas/loginSchema";
 
 /**
- * The login page (outside the app shell: no sidebar or top bar). After logging in, the teacher goes
- * on to the page they wanted (?redirect=, checked by getSafeRedirect) or the Ask page.
+ * The login page (outside the app shell: no sidebar or top bar). After logging in, PublicRoute (around
+ * this page) sends the teacher on to the page they wanted (?redirect=) or the Ask page.
  */
 export default function LoginPage() {
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
   const [login, { isLoading, error, reset: clearError }] = useLoginMutation();
   const [showPassword, setShowPassword] = useState(false);
   const {
@@ -26,14 +22,8 @@ export default function LoginPage() {
     formState: { errors },
   } = useForm({ resolver: zodResolver(loginSchema), defaultValues: LOGIN_DEFAULTS });
 
-  const onSubmit = handleSubmit(async ({ username, password }) => {
-    try {
-      await login({ username: username.trim(), password }).unwrap();
-      navigate(getSafeRedirect(params.get("redirect")), { replace: true });
-    } catch {
-      // shown under the form (`error`)
-    }
-  });
+  // A failure shows under the form (`error`); a success makes PublicRoute go on to the next page.
+  const onSubmit = handleSubmit(({ username, password }) => login({ username: username.trim(), password }));
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-background px-4 py-10">

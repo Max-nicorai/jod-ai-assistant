@@ -1,9 +1,10 @@
 import { MessageSquarePlus, Pin, Search } from "lucide-react";
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
-import { forgetChat, rememberedChat } from "@/shared/currentChat";
+import { rememberedChat } from "@/shared/currentChat";
+import { useNewQuestion } from "@/shared/hooks/use-new-question";
 import { displayName, groupByDay } from "../format";
 import { useGetHistoryQuery } from "../historyApi";
 import ClearHistory from "./ClearHistory";
@@ -20,7 +21,7 @@ import HistoryRow from "./HistoryRow";
  */
 export default function HistoryPanel() {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
+  const startNew = useNewQuestion();
   const { data: items = [], isLoading, isError, refetch } = useGetHistoryQuery();
   const [search, setSearch] = useState("");
 
@@ -37,12 +38,6 @@ export default function HistoryPanel() {
   // The rest by last use, newest first (a conversation just unpinned goes back to its own day).
   const rest = visible.filter((it) => !it.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const groups = [...(pinned.length ? [{ label: "Pinned", items: pinned }] : []), ...groupByDay(rest)];
-
-  // A fresh `state` value makes the Ask page start over, even when it's already open (see AppRoutes).
-  const startNew = () => {
-    forgetChat(); // before navigating, so the history panel stops highlighting the old conversation at once
-    navigate(ROUTES.HOME, { state: { fresh: Date.now() } });
-  };
 
   return (
     <>

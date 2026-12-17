@@ -6,14 +6,15 @@
 //            ──► check it (really a PDF? not locked? not too big? not already in the library?)
 //            ──► move it to sources/  ──► answer "queued" straight away (202)
 //            ──► in the background, one book at a time: read every page (OCR for scanned pages)
-//                ──► cut into chunks ──► save to data/chunks.json ──► reload the keyword index
-//                ──► embed the new chunks into the vector database (vectorstore.js)
-//   REMOVE   move the PDF (and its OCR text) to sources/removed/, drop its chunks and their vectors
+//                ──► cut into chunks ──► save them in the database (table "chunks") ──► reload the keyword index
+//                ──► embed the new chunks (vectorstore.js)
+//   REMOVE   move the PDF (and its OCR text) to sources/removed/, drop its chunks (their vectors go with them)
 //   RESTORE  move it back from sources/removed/ and index it again
 //   RE-INDEX read it again (e.g. after a failure)
 //
 // A book's chunks are found by their `source`: the title made from the file name (titleFromFile).
-// That's also why two books can't have the same title.
+// That's also why two books can't have the same title. What we know about each book (when it was added,
+// its pages, …) is in the table "documents"; the PDF itself stays a file.
 //
 // Nothing is ever deleted by "Remove": the PDF waits in sources/removed/ until someone restores it
 // or deletes it for good.
@@ -22,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import multer from "multer";
+import { query } from "./db.js";
 import {
   OCR_DIR,
   REMOVED_DIR,
@@ -30,14 +32,12 @@ import {
   extractPages,
   moveOcr,
   openPdf,
-  readChunks,
-  saveChunks,
+  replaceBookChunks,
   titleFromFile,
 } from "./knowledge.js";
-import { getChunks, loadIndex } from "./retrieve.js";
+import { reloadIndex } from "./retrieve.js";
 import { syncChunkVectors, whenWritten } from "./vectorstore.js";
 
-const META_FILE = process.env.DOCUMENTS_FILE || "data/documents.json"; // when each book was added, its pages, …
 const INCOMING_DIR = path.join("uploads", "incoming"); // uploads wait here until they've been checked
 const REMOVED_OCR_DIR = path.join(REMOVED_DIR, "ocr");
 
@@ -64,16 +64,59 @@ function findFile(dir, name) {
   return pdfsIn(dir).find((f) => f === name) ?? null;
 }
 
-function readMeta() {
-  return fs.existsSync(META_FILE) ? JSON.parse(fs.readFileSync(META_FILE, "utf8")) : {};
+// ---------- what we know about each book (table "documents") ----------
+
+// The fields the code uses → their columns. Only these names are ever put into the SQL.
+const META_COLUMNS = {
+  pages: "pages",
+  textPages: "text_pages",
+  addedAt: "added_at",
+  indexedAt: "indexed_at",
+  removedAt: "removed_at",
+};
+
+const iso = (value) => (value instanceof Date ? value.toISOString() : value);
+
+const toMeta = (r) => ({
+  pages: r.pages,
+  textPages: r.text_pages,
+  addedAt: iso(r.added_at),
+  indexedAt: iso(r.indexed_at),
+  removedAt: iso(r.removed_at),
+});
+
+/** Every book's details, as { fileName: { pages, textPages, addedAt, indexedAt, removedAt } }. */
+async function readMeta() {
+  const rows = await query("SELECT * FROM documents");
+  return Object.fromEntries(rows.map((r) => [r.file, toMeta(r)]));
 }
 
-function updateMeta(file, changes) {
-  const meta = readMeta();
-  meta[file] = { ...meta[file], ...changes };
-  if (changes === null) delete meta[file];
-  fs.mkdirSync(path.dirname(META_FILE), { recursive: true });
-  fs.writeFileSync(META_FILE, JSON.stringify(meta, null, 1));
+/** One book's details ({} if there are none). */
+async function metaOf(file) {
+  const [row] = await query("SELECT * FROM documents WHERE file = $1", [file]);
+  return row ? toMeta(row) : {};
+}
+
+/** Change some of a book's details (the others stay as they are); `null` forgets the book. */
+async function updateMeta(file, changes) {
+  if (changes === null) return void (await query("DELETE FROM documents WHERE file = $1", [file]));
+  const fields = Object.keys(changes);
+  const columns = fields.map((f) => META_COLUMNS[f] ?? fail(`unknown document field "${f}"`));
+  await query(
+    `INSERT INTO documents (file, ${columns.join(", ")}) VALUES ($1, ${columns.map((_, i) => `$${i + 2}`).join(", ")})
+     ON CONFLICT (file) DO UPDATE SET ${columns.map((c) => `${c} = EXCLUDED.${c}`).join(", ")}`,
+    [file, ...fields.map((f) => changes[f])]
+  );
+}
+
+function fail(message) {
+  throw new Error(message);
+}
+
+/** How many excerpts a book (by title) has in the library. */
+async function chunkCountOf(title) {
+  const [{ n }] = await query("SELECT count(*) AS n FROM chunks WHERE source = $1", [title]);
+  return Number(n);
 }
 
 // Browsers send file names as raw bytes that multer reads as latin1: turn them back into proper text,
@@ -100,16 +143,23 @@ function moveFile(from, to) {
 }
 
 // Swap one book's chunks for new ones (none = remove it), save, and reload the keyword search.
-// Synchronous on purpose: nothing else can run in between, so two changes never overwrite each other.
-// The vectors follow in the background (`vectors` resolves when they're in). Until then the search
-// simply ignores vectors of removed chunks and finds new chunks by keyword only.
-function replaceChunks(title, newChunks) {
-  const kept = readChunks().filter((c) => c.source !== title);
-  const total = loadIndex(saveChunks([...kept, ...newChunks]));
-  const vectors = syncChunkVectors(getChunks).catch((err) => {
-    console.error(`Documents: couldn't update the vectors for "${title}" (keyword search still works):`, err.message);
+// Changes run one after another, so e.g. "Remove" always lands after a reading of the same book that was
+// already saving. `skipIf()` is checked when its turn comes (a book removed while it waited isn't saved).
+// Resolves to null if skipped, otherwise { total, vectors }: the vectors follow in the background
+// (`vectors` resolves when they're in); until then new chunks are found by keyword only.
+let chunkChanges = Promise.resolve();
+function replaceChunks(title, newChunks, { skipIf = () => false } = {}) {
+  const run = chunkChanges.then(async () => {
+    if (skipIf()) return null;
+    await replaceBookChunks(title, newChunks);
+    const total = await reloadIndex();
+    const vectors = syncChunkVectors().catch((err) => {
+      console.error(`Documents: couldn't update the vectors for "${title}" (keyword search still works):`, err.message);
+    });
+    return { total, vectors };
   });
-  return { total, vectors };
+  chunkChanges = run.catch(() => {});
+  return run;
 }
 
 // ---------- the indexing queue (one book at a time: OCR uses a lot of CPU) ----------
@@ -127,8 +177,17 @@ function enqueue(file, totalPages = 0) {
 /** Resolves when every queued book has been indexed (used by the tests). */
 export const whenIdle = async () => {
   await queue;
+  await chunkChanges;
   await whenWritten();
 };
+
+// A book removed while its scans were being read: the last pages were saved after "Remove" had moved the
+// book's OCR text away. Put them where the PDF is now, so restoring it doesn't read those pages again.
+function keepOcrWithPdf(file) {
+  if (fs.existsSync(path.join(SOURCES_DIR, file))) return; // restored already
+  if (fs.existsSync(path.join(REMOVED_DIR, file))) moveOcr(file, OCR_DIR, REMOVED_OCR_DIR);
+  else fs.rmSync(path.join(OCR_DIR, file.replace(/\.pdf$/i, ".json")), { force: true }); // deleted for good
+}
 
 async function indexDocument(file, job) {
   if (job.cancelled) return;
@@ -139,12 +198,14 @@ async function indexDocument(file, job) {
       onPage: (p) => Object.assign(job, p),
       shouldStop: () => job.cancelled, // removed while it was being read
     });
-    if (!pages || job.cancelled) return;
+    if (!pages || job.cancelled) return keepOcrWithPdf(file);
 
     const title = titleFromFile(file);
     const chunks = chunkPages(title, pages);
-    await replaceChunks(title, chunks).vectors; // the book shows "processing" until its vectors are in too
-    updateMeta(file, {
+    const saved = await replaceChunks(title, chunks, { skipIf: () => job.cancelled });
+    if (!saved) return; // removed while it waited to be saved
+    await saved.vectors; // the book shows "processing" until its vectors are in too
+    await updateMeta(file, {
       pages: pages.length,
       textPages: pages.filter((p) => p.text.length > 50).length,
       indexedAt: new Date().toISOString(),
@@ -182,19 +243,22 @@ async function pageCount(file, dir) {
 export async function listDocuments() {
   const chunksPerSource = new Map();
   let classUpdateChunks = 0;
-  for (const c of getChunks()) {
-    if (c.kind === "class-update") classUpdateChunks++;
-    else chunksPerSource.set(c.source, (chunksPerSource.get(c.source) || 0) + 1);
+  let totalChunks = 0;
+  for (const r of await query("SELECT source, kind, count(*) AS n FROM chunks GROUP BY source, kind")) {
+    const n = Number(r.n);
+    totalChunks += n;
+    if (r.kind === "class-update") classUpdateChunks += n;
+    else chunksPerSource.set(r.source, (chunksPerSource.get(r.source) || 0) + n);
   }
 
-  const meta = readMeta();
+  const meta = await readMeta();
   for (const [dir, file] of [...pdfsIn(SOURCES_DIR).map((f) => [SOURCES_DIR, f]), ...pdfsIn(REMOVED_DIR).map((f) => [REMOVED_DIR, f])]) {
     if (meta[file]?.pages == null) {
       const pages = await pageCount(file, dir);
-      if (pages) updateMeta(file, { pages });
+      if (pages) await updateMeta(file, { pages });
     }
   }
-  const saved = readMeta();
+  const saved = await readMeta();
 
   const documents = pdfsIn(SOURCES_DIR)
     .map((file) => {
@@ -232,7 +296,7 @@ export async function listDocuments() {
     documents,
     removed,
     classUpdates: { chunks: classUpdateChunks },
-    totalChunks: getChunks().length,
+    totalChunks,
     limits: { maxMb: DOC_LIMITS.maxBytes / 1024 / 1024, maxPages: DOC_LIMITS.maxPages },
   };
 }
@@ -280,7 +344,7 @@ export async function addDocument(upload) {
     if (pdfsIn(REMOVED_DIR).some((f) => f.toLowerCase() === lower || titleFromFile(f) === title)) {
       throw new DocumentError(409, `"${title}" was removed earlier. Restore it from "Removed documents", or delete that copy first.`);
     }
-    if (getChunks().some((c) => c.source === title)) {
+    if ((await chunkCountOf(title)) > 0) {
       throw new DocumentError(409, `The library already has excerpts called "${title}". Rename the file and try again.`);
     }
 
@@ -304,7 +368,7 @@ export async function addDocument(upload) {
 
     fs.mkdirSync(SOURCES_DIR, { recursive: true });
     moveFile(upload.path, path.join(SOURCES_DIR, name));
-    updateMeta(name, { addedAt: new Date().toISOString(), pages, indexedAt: null, removedAt: null });
+    await updateMeta(name, { addedAt: new Date().toISOString(), pages, indexedAt: null, removedAt: null });
     enqueue(name, pages);
     return { file: name, title, pages, status: "queued" };
   } finally {
@@ -327,7 +391,7 @@ export function documentFile(name, { removed = false } = {}) {
 
 // ---------- remove, restore, delete for good, re-index ----------
 
-export function removeDocument(name) {
+export async function removeDocument(name) {
   const file = findFile(SOURCES_DIR, name);
   if (!file) throw new DocumentError(404, "This document isn't in the library.");
 
@@ -341,13 +405,13 @@ export function removeDocument(name) {
   moveOcr(file, OCR_DIR, REMOVED_OCR_DIR);
 
   const title = titleFromFile(file);
-  const before = getChunks().filter((c) => c.source === title).length;
-  const { total: totalChunks } = replaceChunks(title, []);
-  updateMeta(file, { removedAt: new Date().toISOString() });
+  const before = await chunkCountOf(title);
+  const { total: totalChunks } = await replaceChunks(title, []);
+  await updateMeta(file, { removedAt: new Date().toISOString() });
   return { file, title, removedChunks: before, totalChunks };
 }
 
-export function restoreDocument(name) {
+export async function restoreDocument(name) {
   const file = findFile(REMOVED_DIR, name);
   if (!file) throw new DocumentError(404, "This document isn't in the removed list.");
   const title = titleFromFile(file);
@@ -357,27 +421,27 @@ export function restoreDocument(name) {
 
   moveFile(path.join(REMOVED_DIR, file), path.join(SOURCES_DIR, file));
   moveOcr(file, REMOVED_OCR_DIR, OCR_DIR); // saved OCR text comes back too: no need to read scans again
-  updateMeta(file, { removedAt: null, indexedAt: null });
-  enqueue(file, readMeta()[file]?.pages ?? 0);
+  await updateMeta(file, { removedAt: null, indexedAt: null });
+  enqueue(file, (await metaOf(file)).pages ?? 0);
   return { file, title, status: "queued" };
 }
 
 /** Delete a removed document for good (the PDF and its OCR text). Can't be undone. */
-export function deleteRemovedDocument(name) {
+export async function deleteRemovedDocument(name) {
   const file = findFile(REMOVED_DIR, name);
   if (!file) throw new DocumentError(404, "This document isn't in the removed list.");
   fs.rmSync(path.join(REMOVED_DIR, file), { force: true });
   fs.rmSync(path.join(REMOVED_OCR_DIR, file.replace(/\.pdf$/i, ".json")), { force: true });
-  updateMeta(file, null);
+  await updateMeta(file, null);
   return { file };
 }
 
-export function reindexDocument(name) {
+export async function reindexDocument(name) {
   const file = findFile(SOURCES_DIR, name);
   if (!file) throw new DocumentError(404, "This document isn't in the library.");
   const job = jobs.get(file);
   if (job && job.state !== "failed") throw new DocumentError(409, "This document is already being indexed.");
-  enqueue(file, readMeta()[file]?.pages ?? 0);
+  enqueue(file, (await metaOf(file)).pages ?? 0);
   return { file, title: titleFromFile(file), status: "queued" };
 }
 
@@ -385,10 +449,10 @@ export function reindexDocument(name) {
  * When the server starts: delete half-finished uploads, and carry on indexing books that were
  * added but not finished when the server last stopped.
  */
-export function resumeUnfinished() {
+export async function resumeUnfinished() {
   fs.rmSync(INCOMING_DIR, { recursive: true, force: true });
-  const meta = readMeta();
-  const indexed = new Set(getChunks().map((c) => c.source));
+  const meta = await readMeta();
+  const indexed = new Set((await query("SELECT DISTINCT source FROM chunks")).map((r) => r.source));
   const unfinished = pdfsIn(SOURCES_DIR).filter((f) => meta[f] && !meta[f].indexedAt && !indexed.has(titleFromFile(f)));
   for (const file of unfinished) enqueue(file, meta[file]?.pages ?? 0);
   return unfinished;
